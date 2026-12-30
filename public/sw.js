@@ -1,4 +1,4 @@
-const CACHE = "takemap-offline-v1";
+const CACHE = "takemap-offline-v2";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -45,7 +45,8 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function cacheFirst(request) {
+async function cacheFirst(event) {
+  const { request } = event;
   const cache = await caches.open(CACHE);
   const url = new URL(request.url);
   const hit =
@@ -53,16 +54,17 @@ async function cacheFirst(request) {
     (await cache.match(url.pathname, { ignoreVary: true }));
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) cache.put(url.pathname, response.clone());
+  if (response.ok) event.waitUntil(cache.put(url.pathname, response.clone()));
   return response;
 }
 
-async function networkFirst(request, fallbackUrl) {
+async function networkFirst(event, fallbackUrl) {
+  const { request } = event;
   const cache = await caches.open(CACHE);
   const url = new URL(request.url);
   try {
     const response = await fetch(request);
-    if (response.ok) cache.put(url.pathname, response.clone());
+    if (response.ok) event.waitUntil(cache.put(url.pathname, response.clone()));
     return response;
   } catch (error) {
     const hit =
@@ -81,12 +83,12 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, "/"));
+    event.respondWith(networkFirst(event, "/"));
     return;
   }
   if (url.pathname.startsWith("/models/") || url.pathname.startsWith("/assets/")) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
     return;
   }
-  event.respondWith(networkFirst(request));
+  event.respondWith(networkFirst(event));
 });
