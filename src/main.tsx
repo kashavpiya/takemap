@@ -1,3 +1,4 @@
+import { buildCues, formatSrt, formatVtt } from "./captions";
 import { Waveform } from "./Waveform";
 import { parseLines, readScript, remapChoices, splitScript } from "./script";
 import { appendRead, type Retake } from "./retake";
@@ -1038,6 +1039,32 @@ function App() {
                       }
                     >
                       Session JSON
+                    </button>
+                    <button
+                      disabled={!complete}
+                      onClick={() =>
+                        save(
+                          new Blob([formatSrt(buildCues(lines, timeline))], {
+                            type: "application/x-subrip;charset=utf-8",
+                          }),
+                          "take-map-mix.srt",
+                        )
+                      }
+                    >
+                      Mix SRT captions
+                    </button>
+                    <button
+                      disabled={!complete}
+                      onClick={() =>
+                        save(
+                          new Blob([formatVtt(buildCues(lines, timeline))], {
+                            type: "text/vtt;charset=utf-8",
+                          }),
+                          "take-map-mix.vtt",
+                        )
+                      }
+                    >
+                      Mix VTT captions
                     </button>
                     <button title="Discard recording" onClick={reset}>
                       <RotateCcw /> Discard recording
