@@ -33,6 +33,10 @@ function splitLargeModel(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [splitLargeModel(), cloudflare()],
-});
+export default defineConfig(({ command }) => ({
+  // Keep plain `vite dev` serving public/models directly; activate the Cloudflare Worker on builds (or `CF_DEV=1`).
+  plugins:
+    command === "build" || process.env.CF_DEV === "1"
+      ? [splitLargeModel(), cloudflare()]
+      : [],
+}));
