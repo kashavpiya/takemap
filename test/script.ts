@@ -35,3 +35,39 @@ test("split paragraphs within rows while preserving titles, decimals and dialogu
     "Hello!\nAre you ready?\nI am.",
   );
 });
+test("import JSON scripts from Take Map exports, arrays and text fields", async () => {
+  assert.equal(
+    await readScript(
+      new File(
+        [JSON.stringify({ lines: [" First line. Second line. ", " ", "End."], takes: [] })],
+        "take-map.json",
+      ),
+    ),
+    "First line.\nSecond line.\nEnd.",
+  );
+  assert.equal(
+    await readScript(new File([JSON.stringify(["One.", "Two."])], "list.json")),
+    "One.\nTwo.",
+  );
+  assert.equal(
+    await readScript(
+      new File([JSON.stringify({ script: "Line one.\nLine two." })], "s.json"),
+    ),
+    "Line one.\nLine two.",
+  );
+  assert.equal(
+    await readScript(
+      new File([JSON.stringify({ text: "Hello. World!" })], "t.json"),
+    ),
+    "Hello.\nWorld!",
+  );
+  for (const body of [
+    "{bad",
+    "[]",
+    JSON.stringify({ lines: [1, 2] }),
+    JSON.stringify({ other: "nope" }),
+    JSON.stringify({ lines: ["  "] }),
+    "\"plain string\"",
+  ])
+    await assert.rejects(readScript(new File([body], "bad.json")));
+});
