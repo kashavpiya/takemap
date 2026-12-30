@@ -4,6 +4,8 @@ import { get, set, del } from "idb-keyval";
 const sessionKey = "takemap-v1";
 type Snapshot = {
   segments?: Retake[];
+  trim?: boolean;
+  gapMs?: number;
   script: string;
   words: Word[];
   samples: Float32Array<ArrayBuffer>;
@@ -12,7 +14,7 @@ type Snapshot = {
   decisions: Record<number, string>;
 };
 import { rank, recommend } from "./rank";
-import { assemble } from "./audio";
+import { assemble, pauseCuts } from "./audio";
 import { Star } from "lucide-react";
 import { compare } from "./comparison";
 import { useMemo, useState, useRef, useEffect } from "react";
@@ -71,6 +73,8 @@ function App() {
         .filter(Boolean),
     [script],
   );
+  const [trim, setTrim] = useState(false),
+    [gapMs, setGap] = useState(250);
   const [segments, updateSegments] = useState<Retake[]>([]);
   const [target, setTarget] = useState<number | null>(null);
   const [notice, announce] = useState("");
@@ -134,6 +138,8 @@ function App() {
           return;
         }
         edit(data.script);
+        setTrim(data.trim ?? false);
+        setGap(data.gapMs ?? 250);
         updateSegments(data.segments ?? []);
         setWords(data.words);
         audio.current = data.samples;
@@ -155,6 +161,8 @@ function App() {
     let current = true;
     notify("Saving…");
     const snapshot: Snapshot = {
+      trim,
+      gapMs,
       segments,
       script,
       words,
@@ -173,7 +181,7 @@ function App() {
     return () => {
       current = false;
     };
-  }, [phase, script, words, bars, choices, decisions, segments]);
+  }, [phase, script, words, bars, choices, decisions, segments, trim, gapMs]);
   const scriptFile = useRef<HTMLInputElement>(null);
   const [prior, restore] = useState<string | null>(null);
   const [reading, loading] = useState(false);
@@ -219,7 +227,7 @@ function App() {
   }
   const mixId = takes.length;
   function mix() {
-    return assemble(audio.current, preferred, words);
+    return assemble(audio.current, preferred, words, trim, gapMs);
   }
   function play(i: number) {
     silence();
@@ -433,6 +441,8 @@ function App() {
     audio.current = new Float32Array(0);
     setWords([]);
     updateSegments([]);
+    setTrim(false);
+    setGap(250);
     announce("");
     decide({});
     pick({});
@@ -444,6 +454,11 @@ function App() {
   if (reading) return <main>Opening script…</main>;
   if (removing) return <main>Removing saved recording…</main>;
   const review = phase === "Review";
+  const cuts =
+    review && trim
+      ? preferred.flatMap((t) => (t ? pauseCuts(audio.current, t, words) : []))
+      : [];
+  const removed = cuts.reduce((s, c) => s + c.to - c.from, 0) / rate;
   return (
     <>
       <header>
@@ -509,6 +524,8 @@ function App() {
                             preferred,
                             recommended,
                             ratings,
+                            trim,
+                            gapMs,
                             segments,
                           },
                           null,
@@ -706,7 +723,7 @@ function App() {
                   <strong>Script mix</strong>
                   <span>
                     {count === lines.length
-                      ? "Starred takes in order · 250 ms between lines"
+                      ? "Starred takes in script order"
                       : "Match every line to enable the mix."}
                   </span>
                 </div>
@@ -725,6 +742,42 @@ function App() {
                     <Download />
                     Mix WAV
                   </button>
+                </div>
+                <div className="timing">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={trim}
+                      onChange={(e) => {
+                        silence();
+                        setTrim(e.target.checked);
+                      }}
+                    />{" "}
+                    Shorten long pauses
+                  </label>
+                  <label>
+                    Between lines{" "}
+                    <select
+                      value={gapMs}
+                      onChange={(e) => {
+                        silence();
+                        setGap(Number(e.target.value));
+                      }}
+                    >
+                      {[0, 150, 250, 400, 600, 1000].map((ms) => (
+                        <option key={ms} value={ms}>
+                          {ms} ms
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span aria-live="polite">
+                    {trim
+                      ? cuts.length
+                        ? removed.toFixed(2) + " s removed from quiet pauses"
+                        : "No long quiet pauses found"
+                      : "Keep pauses within each take"}
+                  </span>
                 </div>
               </section>
             )}

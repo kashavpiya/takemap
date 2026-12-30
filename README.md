@@ -53,3 +53,7 @@ Before recording or importing audio, choose Import script. Select a UTF-8 .txt o
 In Review, choose Retake for any line, read it and stop. Exact matches join the line's takes, near matches go to Possible takes, and unrelated reads are discarded. Cancel keeps the previous session. The pace baseline uses the initial recording. Manual stars take priority. WAV includes appended retake audio. Mix WAV uses one starred clip per line. Reimporting the full WAV will transcribe it again without the target-line metadata.
 
 Run `node test/retake.mjs` against the dev server to test script import, recording a replacement, restoring preferences and cancellation. Set STUDIO_URL for a custom port.
+
+## Mix timing
+
+Set Between lines to adjust the silence inserted between clips (default 250 ms). Shorten long pauses is optional. It checks gaps of at least 700 ms between recognized words and keeps 160 ms at either end when every 10 ms frame in the middle is quiet. Noise or uncertain word boundaries may leave pauses intact. Preview mix and Mix WAV use the saved settings. Individual takes and the full WAV remain unchanged.

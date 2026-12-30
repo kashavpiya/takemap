@@ -346,3 +346,36 @@ aside .redo {
   background: white;
   border: 1px solid #b8c3b0;
 }
+.timing {
+  width: 100%;
+  display: flex;
+  gap: 12px 24px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid #cdd8c5;
+  padding-top: 14px;
+  font-size: 14px;
+}
+.timing label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.timing input {
+  accent-color: #27482d;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+.timing select {
+  padding: 6px 10px;
+  border: 1px solid #bac9b9;
+  border-radius: 9px;
+  color: inherit;
+  background: #fff;
+}
+.timing span {
+  color: #51644e;
+  font-size: 13px;
+}

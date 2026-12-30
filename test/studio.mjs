@@ -104,6 +104,13 @@ try {
     assert.match(await p.locator(".candidate").innerText(), /Added/);
   const mix = p.getByText("Mix WAV");
   if (process.env.MIX_TEST) {
+    await p.getByLabel("Shorten long pauses").check();
+    await p.getByLabel("Between lines").selectOption("400");
+    await p.getByText("Saved in this browser").waitFor();
+    await p.reload();
+    await p.getByText("Saved in this browser").waitFor();
+    assert.ok(await p.getByLabel("Shorten long pauses").isChecked());
+    assert.equal(await p.getByLabel("Between lines").inputValue(), "400");
     await p.getByText("Preview mix").click();
     await p.getByText("Stop mix").click();
     const rendered = p.waitForEvent("download");
