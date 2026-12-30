@@ -11,7 +11,9 @@ Paste or import a script (`.txt`, `.md`, `.json`, `.docx`, `.pdf`), record in an
 - **Script-aware recognition:** Runs TinyASR locally at beam width 4 with context biasing for rare terms, scientific words, and proper names.
 - **Review without silent errors:** Exact normalized reads attach automatically; close matches go to a side-by-side word-diff queue for listen/accept/dismiss/undo.
 - **Auto-scored takes & Mix WAV:** Ranks takes locally (wording, level, clipping, pauses, pace), auto-stars the best read, supports individual line retakes, trims verified quiet pauses, and exports a stitched **Mix WAV** alongside the untouched original **WAV** and **JSON**.
-- **Offline-ready & editable mid-session:** Persists sessions in IndexedDB, caches the app and model weights via service worker in production builds, and lets you edit or import scripts even after recording.
+- **Offline-ready & editable mid-session:** Persists multiple named sessions in IndexedDB (`Sessions` menu), caches the app and model weights via service worker in production builds, and lets you edit or import scripts even after recording.
+- **25 languages via Hugging Face:** English, Russian, and Ukrainian load immediately from the bundled local model; additional languages (Spanish, French, German, Hindi, Japanese, Korean, Chinese, Arabic, and more) download directly from `TelegramMessenger/TinyASR` on Hugging Face on first use and cache locally for offline reuse.
+- **Synced captions:** Export **Mix SRT** or **Mix VTT** subtitles under **Files & reset**, locked to the exact Mix WAV timeline (including pause trimming and between-line spacing).
 
 ## Run locally
 

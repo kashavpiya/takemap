@@ -1,7 +1,8 @@
 import { diffArrays } from "diff";
 export function compare(script: string, heard: string) {
   const split = (text: string) => text.trim().split(/\s+/);
-  const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const clean = (s: string) =>
+    s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
   const a = split(script),
     b = split(heard);
   const left = new Set<number>(),

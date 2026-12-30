@@ -1,6 +1,6 @@
 {
   "name": "takemap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Know which lines you still need to record before you put the mic away.",
   "scripts": {
     "test": "node --test test/*.ts",

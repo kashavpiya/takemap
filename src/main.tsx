@@ -1,3 +1,4 @@
+import { getLanguage, LANGUAGES, modelUrl } from "./languages";
 import { buildCues, formatSrt, formatVtt } from "./captions";
 import { Waveform } from "./Waveform";
 import { parseLines, readScript, remapChoices, splitScript } from "./script";
@@ -13,6 +14,7 @@ import {
   type SessionMeta,
 } from "./sessions";
 type Snapshot = {
+  lang?: string;
   segments?: Retake[];
   trim?: boolean;
   gapMs?: number;
@@ -90,7 +92,8 @@ function App() {
     [script],
   );
   const [trim, setTrim] = useState(false),
-    [gapMs, setGap] = useState(250);
+    [gapMs, setGap] = useState(250),
+    [lang, setLang] = useState("en");
   const [segments, updateSegments] = useState<Retake[]>([]);
   const [target, setTarget] = useState<number | null>(null);
   const [notice, announce] = useState("");
@@ -156,6 +159,7 @@ function App() {
 
   function applySnapshot(data: Snapshot) {
     edit(data.script);
+    setLang(data.lang ?? "en");
     setTrim(data.trim ?? false);
     setGap(data.gapMs ?? 250);
     updateSegments(data.segments ?? []);
@@ -246,6 +250,7 @@ function App() {
     }
     notify("Saving…");
     const snapshot: Snapshot = {
+      lang,
       trim,
       gapMs,
       segments,
@@ -276,7 +281,7 @@ function App() {
     return () => {
       current = false;
     };
-  }, [phase, sessionId, script, words, bars, choices, decisions, segments, trim, gapMs]);
+  }, [phase, sessionId, script, words, bars, choices, decisions, segments, trim, gapMs, lang]);
 
   function startNewSession() {
     silence();
@@ -592,13 +597,27 @@ function App() {
     worker.onerror = () =>
       finish("Recognition stopped unexpectedly. Check the local model files.");
     worker.onmessage = ({ data }) => {
+      if (data.status === "downloading") {
+        announce(
+          `Downloading ${getLanguage(lang).label} model from Hugging Face (first use only)…`,
+        );
+        return;
+      }
       if (data.error) {
-        finish("Could not start TinyASR. Run sh setup.sh and retry.");
+        const pack = getLanguage(lang);
+        finish(
+          pack.local
+            ? "Could not start TinyASR. Run sh setup.sh and retry."
+            : `Could not load the ${pack.label} model from Hugging Face. Check your connection and retry.`,
+        );
         return;
       }
       if (data === "done") {
         finish();
         return;
+      }
+      if (data === "ready") {
+        announce("");
       }
       if (data === "next" || (data === "ready" && imported)) {
         if (!imported) return;
@@ -640,7 +659,13 @@ function App() {
         imported = await decode(file);
         chunks.push(imported);
         total = imported.length;
-        worker.postMessage({ cmd: "start", context: lines.join("\n") });
+        const pack = getLanguage(lang);
+        worker.postMessage({
+          cmd: "start",
+          context: lines.join("\n"),
+          lang: pack.code,
+          modelUrl: modelUrl(pack),
+        });
         return;
       }
       release = await capture((x) => {
@@ -654,9 +679,12 @@ function App() {
           meter((b) => [...b.slice(-119), Math.min(1, peak * 5)]);
         }
       }, stop);
+      const pack = getLanguage(lang);
       worker.postMessage({
         cmd: "start",
         context: line === undefined ? lines.join("\n") : lines[line],
+        lang: pack.code,
+        modelUrl: modelUrl(pack),
       });
     } catch {
       finish(
@@ -989,9 +1017,21 @@ function App() {
                 {count} of {lines.length} lines matched
               </span>
             ) : (
-              <span className="deck-note">
-                Read in any order · repeat lines for extra takes
-              </span>
+              <div className="deck-note">
+                <select
+                  aria-label="Language"
+                  value={lang}
+                  disabled={editing || busy}
+                  onChange={(e) => setLang(e.target.value)}
+                >
+                  {LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+                <span>Read in any order · repeat lines for extra takes</span>
+              </div>
             )}
             {review ? (
               <div className="tools">

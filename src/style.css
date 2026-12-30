@@ -466,6 +466,9 @@ kbd {
   border-radius: var(--radius-lg);
 }
 .preparing .deck-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-size: 13.5px;
   color: var(--muted);
 }
@@ -911,7 +914,7 @@ textarea:focus {
     background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(12px);
   }
-  .preparing .deck-note {
+  .preparing .deck-note span {
     display: none;
   }
   .preparing .deck .tools {
