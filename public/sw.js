@@ -17,6 +17,13 @@ self.addEventListener("install", (event) => {
     (async () => {
       const cache = await caches.open(CACHE);
       await cache.addAll(SHELL);
+      const html = await (await cache.match("/"))?.text();
+      if (html) {
+        const assets = [
+          ...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),
+        ].map((m) => m[1]);
+        if (assets.length) await cache.addAll(assets);
+      }
       // Best-effort warm of local model assets so offline sessions work on first disconnect.
       await Promise.allSettled(MODELS.map((url) => cache.add(url)));
       await self.skipWaiting();
@@ -40,23 +47,28 @@ self.addEventListener("activate", (event) => {
 
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE);
-  const hit = await cache.match(request);
+  const url = new URL(request.url);
+  const hit =
+    (await cache.match(request, { ignoreVary: true })) ??
+    (await cache.match(url.pathname, { ignoreVary: true }));
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) cache.put(request, response.clone());
+  if (response.ok) cache.put(url.pathname, response.clone());
   return response;
 }
 
 async function networkFirst(request, fallbackUrl) {
   const cache = await caches.open(CACHE);
+  const url = new URL(request.url);
   try {
     const response = await fetch(request);
-    if (response.ok) cache.put(request, response.clone());
+    if (response.ok) cache.put(url.pathname, response.clone());
     return response;
   } catch (error) {
     const hit =
-      (await cache.match(request)) ??
-      (fallbackUrl ? await cache.match(fallbackUrl) : undefined);
+      (await cache.match(request, { ignoreVary: true })) ??
+      (await cache.match(url.pathname, { ignoreVary: true })) ??
+      (fallbackUrl ? await cache.match(fallbackUrl, { ignoreVary: true }) : undefined);
     if (hit) return hit;
     throw error;
   }
