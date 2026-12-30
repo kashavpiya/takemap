@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AudioLines,
@@ -12,7 +12,7 @@ import {
   Check,
   Headphones,
 } from "lucide-react";
-import { match, type Word } from "./match";
+import { match, suggest, type Word } from "./match";
 import { capture, rate, wav } from "./audio";
 import "./style.css";
 const demo = [
@@ -45,12 +45,29 @@ function App() {
   const audio = useRef(new Float32Array(0)),
     player = useRef<HTMLAudioElement | null>(null),
     stopFn = useRef(() => {});
-  const lines = script
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const takes = match(lines, words),
-    count = new Set(takes.map((t) => t.line)).size;
+  const [decisions, decide] = useState<Record<number, string>>({});
+  const lines = useMemo(
+    () =>
+      script
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean),
+    [script],
+  );
+  const exact = useMemo(() => match(lines, words), [lines, words]);
+  const possible = useMemo(
+    () => (phase === "Review" ? suggest(lines, words, exact) : []),
+    [phase, lines, words, exact],
+  );
+  const takes = [
+    ...exact,
+    ...possible.filter((_, i) => decisions[i] === "accepted"),
+  ].sort((a, b) => a.start - b.start);
+  const count = new Set(takes.map((t) => t.line)).size;
+  function choose(i: number, value: string) {
+    silence();
+    decide({ ...decisions, [i]: value });
+  }
   const live = phase === "Recording",
     busy = live || phase === "Starting" || phase === "Finishing";
   useEffect(() => {
@@ -73,7 +90,7 @@ function App() {
   function play(i: number) {
     silence();
     if (playing === i) return;
-    const t = takes[i];
+    const t = i <= -3 ? possible[-3 - i] : takes[i];
     const a = new Audio(
       URL.createObjectURL(
         wav(
@@ -188,6 +205,7 @@ function App() {
     silence();
     audio.current = new Float32Array(0);
     setWords([]);
+    decide({});
     meter([]);
     clock(0);
     status("Ready");
@@ -296,41 +314,86 @@ function App() {
             />
           </>
         ) : (
-          <article>
-            {lines.map((line, n) => {
-              const indexes = takes.flatMap((t, i) =>
-                t.line === n ? [i] : [],
-              );
-              return (
-                <div className="line" key={n}>
-                  <small>{String(n + 1).padStart(2, "0")}</small>
-                  <div>{line}</div>
-                  <aside>
-                    {indexes.length
-                      ? indexes.map((i, k) => (
+          <>
+            {possible.length > 0 && (
+              <section className="suggestions">
+                <h3>Possible takes</h3>
+                <p>
+                  Listen before adding. Only accepted takes count toward your
+                  script.
+                </p>
+                {possible.map((t, i) => (
+                  <div className="candidate" key={i}>
+                    <div>
+                      <strong>
+                        Line {t.line + 1} · {timer(t.start)}
+                      </strong>
+                      <div>{lines[t.line]}</div>
+                      <p>Heard “{t.text}”</p>
+                    </div>
+                    <div className="tools">
+                      <button onClick={() => play(-3 - i)}>
+                        {playing === -3 - i ? "Stop" : "Listen"}
+                      </button>
+                      {decisions[i] ? (
+                        <>
+                          {decisions[i] === "accepted" ? "Added" : "Dismissed"}
+                          <button onClick={() => choose(i, "")}>Undo</button>
+                        </>
+                      ) : (
+                        <>
                           <button
-                            disabled={!review}
-                            key={i}
-                            onClick={() => play(i)}
+                            className="add"
+                            onClick={() => choose(i, "accepted")}
                           >
-                            {playing === i ? (
-                              <Square />
-                            ) : review ? (
-                              <Play />
-                            ) : (
-                              <Check />
-                            )}
-                            Take {k + 1}
+                            Add take
                           </button>
-                        ))
-                      : review
-                        ? "Check line"
-                        : "—"}
-                  </aside>
-                </div>
-              );
-            })}
-          </article>
+                          <button onClick={() => choose(i, "dismissed")}>
+                            Dismiss
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+            <article>
+              {lines.map((line, n) => {
+                const indexes = takes.flatMap((t, i) =>
+                  t.line === n ? [i] : [],
+                );
+                return (
+                  <div className="line" key={n}>
+                    <small>{String(n + 1).padStart(2, "0")}</small>
+                    <div>{line}</div>
+                    <aside>
+                      {indexes.length
+                        ? indexes.map((i, k) => (
+                            <button
+                              disabled={!review}
+                              key={i}
+                              onClick={() => play(i)}
+                            >
+                              {playing === i ? (
+                                <Square />
+                              ) : review ? (
+                                <Play />
+                              ) : (
+                                <Check />
+                              )}
+                              Take {k + 1}
+                            </button>
+                          ))
+                        : review
+                          ? "Check line"
+                          : "—"}
+                    </aside>
+                  </div>
+                );
+              })}
+            </article>
+          </>
         )}
         <p>
           {busy || review

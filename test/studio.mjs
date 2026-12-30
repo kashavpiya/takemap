@@ -28,13 +28,32 @@ const b = await chromium.launch({
 try {
   const p = await b.newPage();
   p.on("pageerror", console.error);
-  await p.goto("http://localhost:5173");
+  await p.goto(process.env.STUDIO_URL ?? "http://localhost:5173");
+  if (process.env.REVIEW_TEST) {
+    await p.getByText("Edit script").click();
+    const script = p.getByRole("textbox");
+    await script.fill((await script.inputValue()).replace("rising", "shining"));
+    await p.getByText("Done").click();
+  }
   await p.getByText("Start recording").click();
   await p.getByText("Stop recording").waitFor({ timeout: 5000 });
   await p.waitForTimeout(8500);
   await p.getByText("Stop recording").click();
   await p.getByText("JSON").waitFor({ timeout: 5000 });
   console.log(await p.locator("body").innerText());
+  if (process.env.REVIEW_TEST) {
+    const click = async (name) =>
+      p.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
+    await p.getByText("2 of 4 lines matched").waitFor({ timeout: 2000 });
+    await click("Listen");
+    await click("Dismiss");
+    await click("Undo");
+    await click("Add take");
+    await p.getByText("3 of 4 lines matched").waitFor();
+    await click("Undo");
+    await p.getByText("2 of 4 lines matched").waitFor();
+    await click("Add take");
+  }
   const download = p.waitForEvent("download");
   await p.getByText("JSON").click();
   await (await download).saveAs(dir + "/map.json");
