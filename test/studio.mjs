@@ -45,15 +45,18 @@ try {
     await p.getByRole("button", { name: "Done", exact: true }).click();
   }
   await p.getByText("Start recording").click();
-  await p.getByText("Stop recording").waitFor({ timeout: 5000 });
+  await p
+    .getByText("Stop recording", { exact: true })
+    .waitFor({ timeout: 5000 });
   await p.waitForTimeout(8500);
-  await p.getByText("Stop recording").click();
-  await p.getByText("JSON").waitFor({ timeout: 5000 });
+  await p.getByText("Stop recording", { exact: true }).click();
+  await p.getByText("More", { exact: true }).waitFor({ timeout: 5000 });
   console.log(await p.locator("body").innerText());
   if (process.env.REVIEW_TEST) {
     const click = async (name) =>
       p.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
     await p.getByText("2 of 4 lines matched").waitFor({ timeout: 2000 });
+    await p.locator(".suggestions summary").click();
     await click("Listen");
     await click("Dismiss");
     await click("Undo");
@@ -63,6 +66,7 @@ try {
     await p.getByText("2 of 4 lines matched").waitFor();
     await click("Add take");
   }
+  await p.getByLabel("Select line 2", { exact: true }).click();
   const stars = [1, 2].map((n) => p.getByLabel("Prefer line 2 take " + n));
   const auto = (await stars[0].getAttribute("aria-pressed")) === "true" ? 0 : 1;
   assert.equal(await p.getByText("Recommended", { exact: true }).count(), 1);
@@ -72,7 +76,9 @@ try {
   assert.equal(await stars[auto].getAttribute("aria-pressed"), "true");
   await stars[1].click();
   const download = p.waitForEvent("download");
+  await p.locator(".more summary").click();
   await p.getByText("JSON").click();
+  await p.locator(".more summary").click();
   await (await download).saveAs(dir + "/map.json");
   const { takes, preferred, recommended, ratings } = JSON.parse(
     readFileSync(dir + "/map.json", "utf8"),
@@ -95,30 +101,34 @@ try {
   await p.close();
   p = await context.newPage();
   await p.goto(address);
+  await p.getByLabel("Select line 2", { exact: true }).click();
   await p.getByText("Saved in this browser").waitFor();
   assert.equal(
     await p.getByLabel("Prefer line 2 take 2").getAttribute("aria-pressed"),
     "true",
   );
   if (process.env.REVIEW_TEST)
-    assert.match(await p.locator(".candidate").innerText(), /Added/);
+    assert.match(await p.locator(".candidate").textContent(), /Added/);
   const mix = p.getByText("Mix WAV");
   if (process.env.MIX_TEST) {
+    await p.locator(".spacing summary").click();
     await p.getByLabel("Shorten long pauses").check();
     await p.getByLabel("Between lines").selectOption("400");
     await p.getByText("Saved in this browser").waitFor();
     await p.reload();
     await p.getByText("Saved in this browser").waitFor();
+    await p.locator(".spacing summary").click();
     assert.ok(await p.getByLabel("Shorten long pauses").isChecked());
     assert.equal(await p.getByLabel("Between lines").inputValue(), "400");
-    await p.getByText("Preview mix").click();
-    await p.getByText("Stop mix").click();
+    await p.getByText("Preview mix", { exact: true }).click();
+    await p.getByText("Stop mix", { exact: true }).click();
     const rendered = p.waitForEvent("download");
     await mix.click();
     await (await rendered).saveAs(dir + "/mix.wav");
     const size = readFileSync(dir + "/mix.wav").length;
     assert.ok(size > 4 * 32000 && size < 7 * 32000);
   } else assert.ok(await mix.isDisabled());
+  await p.locator(".more summary").click();
   const wav = p.waitForEvent("download");
   await p.getByText("WAV", { exact: true }).click();
   await (await wav).saveAs(dir + "/out.wav");
@@ -140,6 +150,7 @@ try {
   await p.getByText("3 of 4 lines matched").waitFor({ timeout: 3000 });
   await p.reload();
   await p.getByText("Saved in this browser").waitFor({ timeout: 3000 });
+  await p.getByLabel("Select line 2", { exact: true }).click();
   await p
     .getByRole("button", { name: "Take 2", exact: true })
     .click({ timeout: 3000 });

@@ -57,3 +57,11 @@ Run `node test/retake.mjs` against the dev server to test script import, recordi
 ## Mix timing
 
 Set Between lines to adjust the silence inserted between clips (default 250 ms). Shorten long pauses is optional. It checks gaps of at least 700 ms between recognized words and keeps 160 ms at either end when every 10 ms frame in the middle is quiet. Noise or uncertain word boundaries may leave pauses intact. Preview mix and Mix WAV use the saved settings. Individual takes and the full WAV remain unchanged.
+
+## Studio controls
+
+Select a script row to compare its takes. The star picks the clip used by the mix. Click a numbered segment to play the mix from that line. Drag the waveform to seek in the active clip, mix or recording. More contains the original session WAV, JSON and discard action. Expand Timing to adjust pauses. On smaller screens the comparison panel follows the script.
+
+With focus outside text, file and timing inputs, R starts or stops recording, T records a retake for the selected line, M previews the mix and Escape cancels a live retake or stops playback. Space plays or pauses when no button or disclosure is focused.
+
+Run `node test/layout.mjs` for responsive layout and playback checks. Run `node test/long.mjs` for a longer local import using repeated synthetic readings of the four sample sentences. Both use macOS speech synthesis and Chrome and support STUDIO_URL.
