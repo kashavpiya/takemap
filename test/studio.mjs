@@ -26,7 +26,8 @@ const b = await chromium.launch({
   ],
 });
 try {
-  const p = await b.newPage();
+  const context = await b.newContext();
+  let p = await context.newPage();
   p.on("pageerror", console.error);
   await p.goto(process.env.STUDIO_URL ?? "http://localhost:5173");
   if (process.env.REVIEW_TEST) {
@@ -90,9 +91,15 @@ try {
     () => !document.querySelector("aside .lucide-square"),
   );
   await p.getByText("Saved in this browser").waitFor();
-  await p.reload();
+  const address = p.url();
+  await p.close();
+  p = await context.newPage();
+  await p.goto(address);
   await p.getByText("Saved in this browser").waitFor();
-  assert.equal(await stars[1].getAttribute("aria-pressed"), "true");
+  assert.equal(
+    await p.getByLabel("Prefer line 2 take 2").getAttribute("aria-pressed"),
+    "true",
+  );
   if (process.env.REVIEW_TEST)
     assert.match(await p.locator(".candidate").innerText(), /Added/);
   const mix = p.getByText("Mix WAV");
