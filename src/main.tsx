@@ -31,6 +31,9 @@ import {
   RotateCcw,
   Check,
   Headphones,
+  Keyboard,
+  Upload,
+  ChevronDown,
 } from "lucide-react";
 import { match, suggest, type Word } from "./match";
 import { decode, capture, rate, wav } from "./audio";
@@ -560,21 +563,21 @@ function App() {
           Take Map
         </strong>
         <div className="tools">
-          {" "}
           <details className="keys">
-            <summary>Shortcuts</summary>
+            <summary aria-label="Keyboard shortcuts">
+              <Keyboard size={16} />
+              Shortcuts
+            </summary>
             <div>
-              R · Start or stop recording
-              <br />
-              Space · Play or pause
-              <br />T · Retake selected line
-              <br />M · Preview mix
-              <br />
-              Esc · Cancel retake or stop playback
+              <p><kbd>R</kbd> Start or stop recording</p>
+              <p><kbd>Space</kbd> Play or pause</p>
+              <p><kbd>T</kbd> Retake selected line</p>
+              <p><kbd>M</kbd> Preview mix</p>
+              <p><kbd>Esc</kbd> Cancel or stop</p>
             </div>
           </details>
-          <span>
-            <ShieldCheck size={16} /> On this device
+          <span className="privacy">
+            <ShieldCheck size={15} /> Local
           </span>
         </div>
       </header>
@@ -686,10 +689,16 @@ function App() {
             </div>
           )}
           <div className="row">
-            <span>
-              <Headphones size={16} />
-              {count} of {lines.length} lines matched
-            </span>
+            {review || busy ? (
+              <span className="metric">
+                <Headphones size={16} />
+                {count} of {lines.length} lines matched
+              </span>
+            ) : (
+              <span className="deck-note">
+                Read in any order · repeat lines for extra takes
+              </span>
+            )}
             {review ? (
               <div className="tools">
                 {track && (
@@ -701,7 +710,10 @@ function App() {
                   {playing === -2 ? "Stop" : "Play all"}
                 </button>
                 <details className="more">
-                  <summary>Files & reset</summary>
+                  <summary>
+                    Files & reset
+                    <ChevronDown size={15} />
+                  </summary>
                   <div>
                     <button
                       onClick={() => save(wav(audio.current), "take-map.wav")}
@@ -793,7 +805,9 @@ function App() {
           </p>
         ) : (
           !busy && (
-            <p>One session is saved in this browser when recording ends.</p>
+            <p className="saved-hint">
+              Saved locally in this browser when recording ends.
+            </p>
           )
         )}
         {notice && <p role="status">{notice}</p>}
@@ -802,19 +816,23 @@ function App() {
           {!review && <h2>Script</h2>}
           {!busy && !review && (
             <div className="tools">
-              <small>TXT · MD · MARKDOWN · 1 MB max</small>
               <input
                 hidden
                 type="file"
                 ref={scriptFile}
-                accept=".txt,.md,.markdown"
+                accept=".txt,.md,.markdown,.json,.docx,.pdf"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
                   if (f) void importScript(f);
                 }}
               />
-              <button onClick={() => scriptFile.current?.click()}>
+              <button
+                className="ghost"
+                title="Accepts .txt, .md, .json (1 MB) and .docx, .pdf (5 MB)"
+                onClick={() => scriptFile.current?.click()}
+              >
+                <Upload size={15} />
                 Import script
               </button>
               {editing && prior !== null && (
@@ -1142,19 +1160,21 @@ function App() {
             </div>
           </>
         )}
-        <details open={!review}>
-          <summary>{review ? "Transcript" : "Reading guide"}</summary>
-          <p>
-            {busy || review
-              ? [...words, ...partial].map((w) => w.text).join(" ") ||
-                (review ? "No speech recognized." : "Listening for speech…")
-              : "Read in any order. Repeat a line to record another take."}
-          </p>
-        </details>
+        {(busy || review) && (
+          <details className="transcript">
+            <summary>
+              Transcript
+              <ChevronDown size={15} />
+            </summary>
+            <p>
+              {[...words, ...partial].map((w) => w.text).join(" ") ||
+                (review ? "No speech recognized." : "Listening for speech…")}
+            </p>
+          </details>
+        )}
         {review && (
-          <p>
-            Original audio and session data are available under Files &amp;
-            reset.
+          <p className="footnote">
+            Original audio and session data are under Files &amp; reset.
           </p>
         )}
       </main>
