@@ -33,10 +33,13 @@ function splitLargeModel(): Plugin {
   };
 }
 
+const isSpace = process.env.SPACE_BUILD === "1";
+
 export default defineConfig(({ command }) => ({
   // Keep plain `vite dev` serving public/models directly; activate the Cloudflare Worker on builds (or `CF_DEV=1`).
   plugins:
-    command === "build" || process.env.CF_DEV === "1"
+    !isSpace && (command === "build" || process.env.CF_DEV === "1")
       ? [splitLargeModel(), cloudflare()]
       : [],
+  build: isSpace ? { outDir: "dist-space", emptyOutDir: true } : undefined,
 }));
