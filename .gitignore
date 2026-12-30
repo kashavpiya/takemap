@@ -10,3 +10,5 @@ models/
 *.mp3
 *.webm
 *.onnx
+brag-output/
+brag-output-*/
