@@ -118,15 +118,106 @@ function parseJsonScript(raw: string) {
     throw Error("This script is empty. Choose a file with text.");
   return splitScript(rows.join("\n"));
 }
-export async function readScript(file: File) {
-  if (!/\.(txt|md|markdown|json|docx)$/i.test(file.name))
-    throw Error("Choose a .txt, .md, .json, or .docx script.");
-  const isDocx = /\.docx$/i.test(file.name);
-  if (file.size > (isDocx ? MAX_DOC_BYTES : MAX_TEXT_BYTES))
-    throw Error(
-      isDocx ? "Choose a Word document under 5 MB." : "Choose a script under 1 MB.",
+const MAX_PDF_PAGES = 200;
+const SENTENCE_END = /[.!?…]["”’)\]]*$/;
+async function readPdf(file: File) {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  if (typeof window !== "undefined" && !pdfjs.GlobalWorkerOptions.workerSrc) {
+    const worker = await import(
+      "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"
     );
-  if (isDocx) return readDocx(file);
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  }
+  const data = new Uint8Array(await file.arrayBuffer());
+  const task = pdfjs.getDocument({
+    data,
+    disableFontFace: true,
+    useSystemFonts: true,
+  });
+  let doc: Awaited<typeof task.promise>;
+  try {
+    doc = await task.promise;
+  } catch (e) {
+    await task.destroy();
+    if (e instanceof Error && e.name === "PasswordException")
+      throw Error("This PDF is password-protected. Unlock it before importing.");
+    throw Error("Could not read this PDF. Try a text-based, unlocked .pdf file.");
+  }
+  try {
+    if (doc.numPages > MAX_PDF_PAGES)
+      throw Error(`Choose a PDF with ${MAX_PDF_PAGES} pages or fewer.`);
+    const rows: string[] = [];
+    for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+      const page = await doc.getPage(pageNum);
+      const content = await page.getTextContent();
+      let current = "";
+      let lastY: number | null = null;
+      let lastHeight = 12;
+      const pageLines: { text: string; gap: number }[] = [];
+      for (const item of content.items) {
+        if (!("str" in item)) continue;
+        const text = item.str;
+        const y: number | null =
+          Array.isArray(item.transform) && typeof item.transform[5] === "number"
+            ? item.transform[5]
+            : lastY;
+        const height =
+          typeof item.height === "number" && item.height > 0
+            ? item.height
+            : lastHeight;
+        const newLine =
+          lastY !== null && y !== null && Math.abs(y - lastY) > 2;
+        if (newLine && current.trim()) {
+          const gap =
+            lastY !== null && y !== null ? Math.abs(y - lastY) : lastHeight;
+          pageLines.push({ text: current.trim(), gap });
+          current = "";
+        } else if (newLine) {
+          current = "";
+        }
+        if (text) {
+          current += current && !current.endsWith(" ") && !text.startsWith(" ") ? " " + text : text;
+        }
+        if (item.hasEOL && current.trim()) {
+          pageLines.push({ text: current.trim(), gap: lastHeight });
+          current = "";
+          lastY = null;
+        } else {
+          lastY = y;
+        }
+        lastHeight = height;
+      }
+      if (current.trim()) pageLines.push({ text: current.trim(), gap: lastHeight });
+      for (const line of pageLines) {
+        const previous = rows.at(-1);
+        const paragraphBreak =
+          !previous ||
+          line.gap > lastHeight * 1.5 ||
+          SENTENCE_END.test(previous);
+        if (paragraphBreak) rows.push(line.text);
+        else rows[rows.length - 1] += " " + line.text;
+      }
+    }
+    const cleaned = rows.map((r) => r.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (!cleaned.length)
+      throw Error(
+        "This PDF has no selectable text. Export it as text or OCR it first.",
+      );
+    return splitScript(cleaned.join("\n"));
+  } finally {
+    await task.destroy();
+  }
+}
+export async function readScript(file: File) {
+  if (!/\.(txt|md|markdown|json|docx|pdf)$/i.test(file.name))
+    throw Error("Choose a .txt, .md, .json, .docx, or .pdf script.");
+  const isDoc = /\.(docx|pdf)$/i.test(file.name);
+  if (file.size > (isDoc ? MAX_DOC_BYTES : MAX_TEXT_BYTES))
+    throw Error(
+      isDoc ? "Choose a document under 5 MB." : "Choose a script under 1 MB.",
+    );
+  if (/\.docx$/i.test(file.name)) return readDocx(file);
+  if (/\.pdf$/i.test(file.name)) return readPdf(file);
   const raw = new TextDecoder("utf-8", { fatal: true }).decode(
     await file.arrayBuffer(),
   );
