@@ -4,7 +4,7 @@ const tokens = (s: string) =>
   s
     .toLowerCase()
     .replace(/['’]/g, "")
-    .match(/[a-z0-9]+/g) ?? [];
+    .match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 export function match(lines: string[], words: Word[]) {
   const scripts = lines.map(tokens);
   const heard = words.flatMap((w) =>

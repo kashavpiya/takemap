@@ -250,7 +250,7 @@ const normalizeLine = (s: string) =>
   s
     .toLowerCase()
     .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .trim();
 // Preserve manual star picks only for lines whose normalized text remains unique.
 export function remapChoices(
