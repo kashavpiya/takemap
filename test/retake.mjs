@@ -46,6 +46,7 @@ try {
   await p.locator('input[accept*="audio"]').setInputFiles(dir + "/read.wav");
   const saved = p.getByText("Saved in this browser");
   await saved.waitFor();
+  await p.getByLabel("Select line 2", { exact: true }).click();
   const second = p.getByLabel("Prefer line 2 take 2");
   await second.click();
   await p.getByLabel("Retake line 1").click();
@@ -57,16 +58,28 @@ try {
   await saved.waitFor();
   await p.reload();
   await saved.waitFor();
+  await p.getByLabel("Select line 2", { exact: true }).click();
   assert.equal(await second.getAttribute("aria-pressed"), "true");
+  await p.getByLabel("Select line 1", { exact: true }).click();
   assert.equal(
     await p.getByLabel("Prefer line 1 take 2").getAttribute("aria-pressed"),
     "true",
   );
-  assert.equal(await p.locator("aside .take").count(), 5);
+  assert.deepEqual(await p.locator(".readline span").allTextContents(), [
+    "2 takes",
+    "2 takes",
+    "Check line",
+    "1 take",
+  ]);
   await p.getByLabel("Retake line 3").click();
-  await p.getByText("Cancel").click();
+  await p.getByText("Cancel", { exact: true }).click();
   await saved.waitFor();
-  assert.equal(await p.locator("aside .take").count(), 5);
+  assert.deepEqual(await p.locator(".readline span").allTextContents(), [
+    "2 takes",
+    "2 takes",
+    "Check line",
+    "1 take",
+  ]);
 } finally {
   await b.close();
   rmSync(dir, { recursive: true });
