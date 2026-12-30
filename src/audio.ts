@@ -89,3 +89,17 @@ export function assemble(
   }
   return result;
 }
+
+// Decode and resample locally. Average channels instead of dropping one side.
+export async function decode(file: File) {
+  const ctx = new OfflineAudioContext(1, 1, rate);
+  const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+  const samples = new Float32Array(buffer.length);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const channel = buffer.getChannelData(c);
+    for (let i = 0; i < samples.length; i++)
+      samples[i] += channel[i] / buffer.numberOfChannels;
+  }
+  if (!samples.length) throw Error("Empty file");
+  return samples;
+}

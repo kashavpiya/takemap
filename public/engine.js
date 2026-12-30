@@ -61,11 +61,13 @@ onmessage = ({ data }) => {
     api.tinyasr_session_free(session);
     postMessage("done");
   } else {
-    const p = put(data);
+    const pcm = data.importChunk ?? data;
+    const p = put(pcm);
     const events = JSON.parse(
-      read(api.tinyasr_session_push(session, p, data.length)),
+      read(api.tinyasr_session_push(session, p, pcm.length)),
     );
-    api.tinyasr_dealloc(p, data.byteLength);
+    api.tinyasr_dealloc(p, pcm.byteLength);
     if (events.length) postMessage(events);
+    if (data.importChunk) postMessage("next");
   }
 };

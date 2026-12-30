@@ -1,3 +1,13 @@
+import { get, set, del } from "idb-keyval";
+const sessionKey = "takemap-v1";
+type Snapshot = {
+  script: string;
+  words: Word[];
+  samples: Float32Array<ArrayBuffer>;
+  bars: number[];
+  choices: Record<number, number>;
+  decisions: Record<number, string>;
+};
 import { rank, recommend } from "./rank";
 import { assemble } from "./audio";
 import { Star } from "lucide-react";
@@ -17,7 +27,7 @@ import {
   Headphones,
 } from "lucide-react";
 import { match, suggest, type Word } from "./match";
-import { capture, rate, wav } from "./audio";
+import { decode, capture, rate, wav } from "./audio";
 import "./style.css";
 const demo = [
   "The sun is rising over the mountains.",
@@ -39,7 +49,7 @@ function save(blob: Blob, name: string) {
 function App() {
   const [script, edit] = useState(demo),
     [editing, toggle] = useState(false),
-    [phase, status] = useState("Ready"),
+    [phase, status] = useState("Restoring"),
     [error, warn] = useState(""),
     [words, setWords] = useState<Word[]>([]),
     [partial, preview] = useState<Word[]>([]),
@@ -91,17 +101,73 @@ function App() {
     silence();
     decide({ ...decisions, [i]: value });
   }
-  const live = phase === "Recording",
-    busy = live || phase === "Starting" || phase === "Finishing";
+  const [storage, notify] = useState("");
+  const [removing, remove] = useState(false);
+  const saved = "Saved in this browser";
   useEffect(() => {
-    if (!busy && !time) return;
+    get<Snapshot>(sessionKey)
+      .then((data) => {
+        if (!data) {
+          status("Ready");
+          return;
+        }
+        edit(data.script);
+        setWords(data.words);
+        audio.current = data.samples;
+        meter(data.bars);
+        clock(data.samples.length / rate);
+        pick(data.choices);
+        decide(data.decisions);
+        status("Review");
+      })
+      .catch(() => {
+        warn(
+          "Could not restore browser storage. Download your WAV before closing.",
+        );
+        status("Ready");
+      });
+  }, []);
+  useEffect(() => {
+    if (phase !== "Review") return;
+    let current = true;
+    notify("Saving…");
+    const snapshot: Snapshot = {
+      script,
+      words,
+      samples: audio.current,
+      bars,
+      choices,
+      decisions,
+    };
+    set(sessionKey, snapshot)
+      .then(() => {
+        if (current) notify(saved);
+      })
+      .catch(() => {
+        if (current) notify("Save failed. Download the WAV before leaving.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [phase, script, words, bars, choices, decisions]);
+  const picker = useRef<HTMLInputElement>(null);
+  const live = phase === "Recording",
+    busy =
+      phase === "Restoring" ||
+      phase === "Importing" ||
+      live ||
+      phase === "Starting" ||
+      phase === "Finishing";
+  useEffect(() => {
+    if (phase === "Restoring" || (!busy && (!time || storage === saved)))
+      return;
     const protect = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, [busy, time]);
+  }, [busy, time, storage, phase]);
   function silence() {
     if (player.current) {
       player.current.pause();
@@ -139,8 +205,11 @@ function App() {
       if (player.current === a) silence();
     });
   }
-  async function start() {
-    status("Starting");
+  async function start(file?: File) {
+    let imported: Float32Array | undefined;
+    let cursor = 0;
+
+    status(file ? "Importing" : "Starting");
     warn("");
     const worker = new Worker("/engine.js");
     const chunks: Float32Array[] = [];
@@ -188,6 +257,20 @@ function App() {
         finish();
         return;
       }
+      if (data === "next" || (data === "ready" && imported)) {
+        if (!imported) return;
+        if (cursor >= imported.length) {
+          stop();
+          return;
+        }
+        const chunk = imported.subarray(cursor, cursor + rate);
+        cursor += chunk.length;
+        clock(cursor / rate);
+        const peak = Math.max(...chunk.map(Math.abs));
+        meter((b) => [...b.slice(-119), Math.min(1, peak * 5)]);
+        worker.postMessage({ importChunk: chunk });
+        return;
+      }
       if (data === "ready") return;
       for (const event of data) {
         if (event.type === "partial") preview([...event.open, ...event.tail]);
@@ -202,7 +285,7 @@ function App() {
     // Start capture on the click gesture. Queue samples until the worker is ready.
     let ready = false;
     worker.addEventListener("message", (e) => {
-      if (e.data === "ready") {
+      if (!file && e.data === "ready") {
         ready = true;
         for (const x of chunks) worker.postMessage(x);
         if (closed) worker.postMessage("stop");
@@ -210,6 +293,13 @@ function App() {
       }
     });
     try {
+      if (file) {
+        imported = await decode(file);
+        chunks.push(imported);
+        total = imported.length;
+        worker.postMessage("start");
+        return;
+      }
       release = await capture((x) => {
         if (closed) return;
         chunks.push(x);
@@ -224,14 +314,30 @@ function App() {
       worker.postMessage("start");
     } catch {
       finish(
-        "Microphone unavailable. Allow microphone access in Chrome and try again.",
+        file
+          ? "Could not decode this file. Try a WAV or MP3."
+          : "Microphone unavailable. Allow microphone access in Chrome and try again.",
       );
     }
   }
-  function reset() {
-    if (!confirm("Discard this recording and its takes? Save your WAV first."))
+  async function reset() {
+    if (
+      !confirm(
+        "Delete this recording and its saved browser copy? Download your WAV first.",
+      )
+    )
       return;
     silence();
+    remove(true);
+    try {
+      await del(sessionKey);
+    } catch {
+      warn("Could not delete the saved copy. Your recording is still open.");
+      return;
+    } finally {
+      remove(false);
+    }
+    notify("");
     audio.current = new Float32Array(0);
     setWords([]);
     decide({});
@@ -241,6 +347,7 @@ function App() {
     status("Ready");
     warn("");
   }
+  if (removing) return <main>Removing saved recording…</main>;
   const review = phase === "Review";
   return (
     <>
@@ -317,21 +424,55 @@ function App() {
                 </button>
               </div>
             ) : (
-              <button
-                className="record"
-                disabled={editing || !lines.length || (busy && !live)}
-                onClick={() => (live ? stopFn.current() : start())}
-              >
-                {live ? <Square /> : <Mic />}
-                {live
-                  ? "Stop recording"
-                  : busy
-                    ? phase + "…"
-                    : "Start recording"}
-              </button>
+              <div className="tools">
+                {!busy && (
+                  <>
+                    <input
+                      hidden
+                      ref={picker}
+                      type="file"
+                      accept="audio/*,.wav,.mp3,.m4a"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) void start(f);
+                      }}
+                    />
+                    <button
+                      className="import"
+                      disabled={editing || !lines.length}
+                      onClick={() => picker.current?.click()}
+                    >
+                      Import audio
+                    </button>
+                  </>
+                )}
+                <button
+                  className="record"
+                  disabled={editing || !lines.length || (busy && !live)}
+                  onClick={() => (live ? stopFn.current() : start())}
+                >
+                  {live ? <Square /> : <Mic />}
+                  {live
+                    ? "Stop recording"
+                    : busy
+                      ? phase + "…"
+                      : "Start recording"}
+                </button>
+              </div>
             )}
           </div>
         </section>
+        {review ? (
+          <p role="status">{storage}</p>
+        ) : (
+          !busy && (
+            <p>
+              Set your script before recording or importing. This browser saves
+              one completed session locally. Discard deletes the saved copy.
+            </p>
+          )
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="heading">
           <h2>Script</h2>
@@ -540,13 +681,13 @@ function App() {
         <p>
           {busy || review
             ? [...words, ...partial].map((w) => w.text).join(" ") ||
-              "Listening for speech…"
+              (review ? "No speech recognized." : "Listening for speech…")
             : "Read in any order. Repeat a line to record another take."}
         </p>
         {review && (
           <p>
-            Check unmatched lines against the recording. Save before leaving.
-            Audio stays in this tab.
+            Check unmatched lines against the recording. Download a WAV for a
+            permanent backup.
           </p>
         )}
       </main>

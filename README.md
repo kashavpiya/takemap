@@ -22,7 +22,7 @@ Read the sample in order 1, 2, 2, 4. Stop to audition takes. Download the full W
 
 Run `npm test` and `npm run build`. With the dev server on port 5173, `npm run smoke` uses macOS speech synthesis and Chrome fake capture to check the four-line demo, playback and exports. Voice and OS differences may affect transcription.
 
-See the [build plan](PLAN.md) for remaining work. This prototype holds the session in memory and is intended for short reads.
+See the [build plan](PLAN.md) for remaining work. Use short reads. Decoding and editing load the entire audio file into memory.
 
 Run `REVIEW_TEST=1 npm run smoke` to exercise the manual review flow with a deliberate word substitution. Set `STUDIO_URL` if using another port.
 
@@ -39,3 +39,9 @@ Use `MIX_TEST=1 npm run smoke` for the complete-script preview and download test
 Read “The streets are empty and quiet” twice. Pause for about 0.8 seconds after “streets” the first time and read smoothly the second time. Stop and compare both scores. If recognized with a gap above 450 ms, the first take should show a pause penalty. Star the other take and select **Use recommendation** to restore the automatic pick.
 
 Scores are local heuristics, not calibrated probabilities. Starting from 100, deductions cover a manually accepted wording change, low RMS level, near-full-scale samples, the longest internal word gap and pace relative to the session median (three or more takes). They do not judge acting, expression, background noise or pronunciation. A deliberate pause can be penalized. JSON contains ratings in take order and recommendations and preferred picks in script order.
+
+## Import and resume
+
+Set the script first. Choose Import audio and select a recording supported by the browser. WAV is the tested format. The app decodes and mixes channels to mono at 16 kHz locally, then transcribes again. Use the original WAV for retakes. A Mix WAV only contains selected clips. Import does not recover earlier stars or decisions.
+
+Wait for “Saved in this browser” before closing. One completed session is stored in IndexedDB, including audio, script, transcript, decisions and stars. Open the same address (including port) in the same browser profile. Active recordings and unsent script drafts are not saved. Avoid editing in multiple tabs. Discard removes the saved copy. Clearing site data or losing browser storage can erase the session. Keep a separate WAV backup.

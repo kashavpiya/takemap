@@ -326,3 +326,12 @@ summary {
   font-size: 12px;
   padding: 6px 12px;
 }
+.deck button.import {
+  background: transparent;
+  color: #fff;
+  border: 1px solid #798a80;
+}
+.deck .row,
+.deck .tools {
+  flex-wrap: wrap;
+}

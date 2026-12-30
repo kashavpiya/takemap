@@ -26,7 +26,8 @@ const b = await chromium.launch({
   ],
 });
 try {
-  const p = await b.newPage();
+  const context = await b.newContext();
+  let p = await context.newPage();
   p.on("pageerror", console.error);
   await p.goto(process.env.STUDIO_URL ?? "http://localhost:5173");
   if (process.env.REVIEW_TEST) {
@@ -89,6 +90,18 @@ try {
   await p.waitForFunction(
     () => !document.querySelector("aside .lucide-square"),
   );
+  await p.getByText("Saved in this browser").waitFor();
+  const address = p.url();
+  await p.close();
+  p = await context.newPage();
+  await p.goto(address);
+  await p.getByText("Saved in this browser").waitFor();
+  assert.equal(
+    await p.getByLabel("Prefer line 2 take 2").getAttribute("aria-pressed"),
+    "true",
+  );
+  if (process.env.REVIEW_TEST)
+    assert.match(await p.locator(".candidate").innerText(), /Added/);
   const mix = p.getByText("Mix WAV");
   if (process.env.MIX_TEST) {
     await p.getByText("Preview mix").click();
@@ -103,6 +116,27 @@ try {
   await p.getByText("WAV", { exact: true }).click();
   await (await wav).saveAs(dir + "/out.wav");
   assert.equal(readFileSync(dir + "/out.wav").toString("ascii", 0, 4), "RIFF");
+  p.once("dialog", (dialog) => dialog.accept());
+  await p.getByTitle("Discard recording").click();
+  await p.getByText("Start recording").waitFor();
+  await p.reload();
+  await p.getByText("Start recording").waitFor();
+  const input = p.locator("input[type=file]");
+  await input.setInputFiles({
+    name: "invalid.wav",
+    mimeType: "audio/wav",
+    buffer: Buffer.from("bad"),
+  });
+  await p.getByRole("alert").waitFor({ timeout: 3000 });
+  await input.setInputFiles(dir + "/out.wav");
+  await p.getByText("Saved in this browser").waitFor({ timeout: 15000 });
+  await p.getByText("3 of 4 lines matched").waitFor({ timeout: 3000 });
+  await p.reload();
+  await p.getByText("Saved in this browser").waitFor({ timeout: 3000 });
+  await p
+    .getByRole("button", { name: "Take 2", exact: true })
+    .click({ timeout: 3000 });
+  await p.waitForFunction(() => document.querySelector("aside .lucide-square"));
 } finally {
   await b.close();
   rmSync(dir, { recursive: true });
