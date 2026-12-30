@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, rate } from "../src/audio.ts";
+import { assemble, clipLength, rate } from "../src/audio.ts";
 test("render in script order, exclude neighbors, fade edges and preserve source", () => {
   const source = new Float32Array(rate * 3)
     .fill(0.5, 0, rate)
@@ -28,6 +28,9 @@ test("trim only quiet long internal pauses and keep the source", () => {
   const before = src.slice();
   const out = assemble(src, take, words, true);
   assert.equal(out.length, rate * 1.32);
+  assert.equal(clipLength(src, take[0], words, true), out.length);
+  assert.equal(clipLength(src, take[0], words, false), src.length);
+  assert.throws(() => clipLength(src, undefined, words));
   assert.equal(out.at(-200), src.at(-200));
   assert.deepEqual(src, before);
   src.fill(0.1, rate, rate + 200);

@@ -113,6 +113,32 @@ function shorten(
   }
   return clip;
 }
+function clipBounds(source: Float32Array, take: Span, words: Span[]) {
+  let from = Math.max(0, take.start - 0.08),
+    to = take.end + 0.1;
+  for (const w of words) {
+    if (w.end <= take.start) from = Math.max(from, w.end);
+    if (w.start >= take.end) to = Math.min(to, w.start);
+  }
+  return {
+    start: Math.round(from * rate),
+    end: Math.min(source.length, Math.round(to * rate)),
+  };
+}
+// Compute assembled clip sample count without copying or fading audio buffers.
+export function clipLength(
+  source: Float32Array,
+  take: Span | undefined,
+  words: Span[],
+  trim = false,
+) {
+  if (!take) throw Error("Missing take");
+  const { start, end } = clipBounds(source, take, words);
+  const removed = trim
+    ? pauseCuts(source, take, words).reduce((n, c) => n + c.to - c.from, 0)
+    : 0;
+  return Math.max(0, end - start - removed);
+}
 // Keep padding within the neighboring word boundaries, even when reordering clips.
 export function assemble(
   source: Float32Array,
@@ -125,18 +151,8 @@ export function assemble(
     fade = Math.round(rate * 0.005);
   const clips = selected.map((t) => {
     if (!t) throw Error("Missing take");
-    let from = Math.max(0, t.start - 0.08),
-      to = t.end + 0.1;
-    for (const w of words) {
-      if (w.end <= t.start) from = Math.max(from, w.end);
-      if (w.start >= t.end) to = Math.min(to, w.start);
-    }
-    return shorten(
-      source,
-      Math.round(from * rate),
-      Math.min(source.length, Math.round(to * rate)),
-      trim ? pauseCuts(source, t, words) : [],
-    );
+    const { start, end } = clipBounds(source, t, words);
+    return shorten(source, start, end, trim ? pauseCuts(source, t, words) : []);
   });
   const result = new Float32Array(
     clips.reduce((n, c) => n + c.length, 0) +

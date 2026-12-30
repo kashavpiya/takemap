@@ -1,5 +1,5 @@
 import { Waveform } from "./Waveform";
-import { readScript, splitScript } from "./script";
+import { parseLines, readScript, remapChoices, splitScript } from "./script";
 import { appendRead, type Retake } from "./retake";
 import { get, set, del } from "idb-keyval";
 const sessionKey = "takemap-v1";
@@ -15,7 +15,7 @@ type Snapshot = {
   decisions: Record<number, string>;
 };
 import { rank, recommend } from "./rank";
-import { assemble, pauseCuts } from "./audio";
+import { assemble, clipLength, pauseCuts } from "./audio";
 import { Star } from "lucide-react";
 import { compare } from "./comparison";
 import { useLayoutEffect, useMemo, useState, useRef, useEffect } from "react";
@@ -189,14 +189,49 @@ function App() {
   }, [phase, script, words, bars, choices, decisions, segments, trim, gapMs]);
   const scriptFile = useRef<HTMLInputElement>(null);
   const [prior, restore] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
   const [reading, loading] = useState(false);
+  const draftLines = useMemo(() => parseLines(draft), [draft]);
+  function openEditor() {
+    silence();
+    warn("");
+    restore(null);
+    setDraft(script);
+    toggle(true);
+  }
+  function cancelEditor() {
+    restore(null);
+    warn("");
+    toggle(false);
+  }
+  function applyEditor() {
+    if (!draftLines.length) return;
+    if (review) {
+      const same =
+        draftLines.length === lines.length &&
+        draftLines.every((l, i) => l === lines[i]);
+      if (!same) {
+        silence();
+        pick((prev) => remapChoices(lines, draftLines, prev));
+        decide({});
+        updateSegments([]);
+        focusLine(null);
+        announce("Script updated · existing audio re-matched.");
+      }
+    }
+    edit(draft);
+    restore(null);
+    warn("");
+    toggle(false);
+  }
   async function importScript(file: File) {
     loading(true);
     warn("");
     try {
       const text = await readScript(file);
-      restore(script);
-      edit(text);
+      silence();
+      restore(editing ? draft : script);
+      setDraft(text);
       toggle(true);
     } catch (e) {
       warn(e instanceof Error ? e.message : "Unable to read this script.");
@@ -426,7 +461,7 @@ function App() {
         imported = await decode(file);
         chunks.push(imported);
         total = imported.length;
-        worker.postMessage("start");
+        worker.postMessage({ cmd: "start", context: lines.join("\n") });
         return;
       }
       release = await capture((x) => {
@@ -440,7 +475,10 @@ function App() {
           meter((b) => [...b.slice(-119), Math.min(1, peak * 5)]);
         }
       }, stop);
-      worker.postMessage("start");
+      worker.postMessage({
+        cmd: "start",
+        context: line === undefined ? lines.join("\n") : lines[line],
+      });
     } catch {
       finish(
         file
@@ -503,7 +541,7 @@ function App() {
     if (phase !== "Review" || !complete) return [];
     let offset = 0;
     return preferred.map((t) => {
-      const length = assemble(audio.current, [t], words, trim, 0).length / rate;
+      const length = clipLength(audio.current, t, words, trim) / rate;
       const item = { length, start: offset };
       offset += length + gapMs / 1000;
       return item;
@@ -585,16 +623,16 @@ function App() {
         <div className="heading">
           <div className="guide">
             <h1>
-              {review
-                ? pending >= 0
-                  ? "Check line " + (possible[pending].line + 1)
-                  : !complete
-                    ? "Record line " + (nextLine + 1)
-                    : listened
-                      ? "Save your mix"
-                      : "Listen to your mix"
-                : editing
-                  ? "Edit your script"
+              {editing
+                ? "Edit your script"
+                : review
+                  ? pending >= 0
+                    ? "Check line " + (possible[pending].line + 1)
+                    : !complete
+                      ? "Record line " + (nextLine + 1)
+                      : listened
+                        ? "Save your mix"
+                        : "Listen to your mix"
                   : live
                     ? "Read your script"
                     : busy
@@ -602,16 +640,18 @@ function App() {
                       : "Start with your script"}
             </h1>
             <p>
-              {review
-                ? pending >= 0
-                  ? "A read differs from the script. Listen, then add or dismiss it."
-                  : !complete
-                    ? "This line has no take yet. Record it to finish your mix."
-                    : listened
-                      ? "Download the mix, or select a line below to change its take."
-                      : "Each line has a starred take. Preview them together before exporting."
-                : editing
-                  ? "Review the sentence breaks, then choose Done."
+              {editing
+                ? review
+                  ? "Your recording stays intact. Done re-matches your lines."
+                  : "Review the sentence breaks, then choose Done."
+                : review
+                  ? pending >= 0
+                    ? "A read differs from the script. Listen, then add or dismiss it."
+                    : !complete
+                      ? "This line has no take yet. Record it to finish your mix."
+                      : listened
+                        ? "Download the mix, or select a line below to change its take."
+                        : "Each line has a starred take. Preview them together before exporting."
                   : live
                     ? "Repeat a line to try again. Stop when you’re finished."
                     : busy
@@ -620,6 +660,7 @@ function App() {
             </p>
           </div>
           {review &&
+            !editing &&
             (pending >= 0 ? (
               <button
                 className="primary"
@@ -812,9 +853,98 @@ function App() {
         )}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
+        {review && !editing && (
+          <section className="mix">
+            <div>
+              <strong>Mix timeline</strong>
+              <span>
+                {count === lines.length
+                  ? "Select a number to play from that line"
+                  : "Match every line to enable the mix."}
+              </span>
+            </div>
+            <div className="tools">
+              <button
+                disabled={count !== lines.length}
+                className={complete && !listened && pending < 0 ? "primary" : ""}
+                onClick={() => play(mixId)}
+              >
+                {playing === mixId ? "Stop mix" : "Preview mix"}
+              </button>
+              <button
+                disabled={count !== lines.length}
+                className={listened ? "primary" : ""}
+                onClick={() => save(wav(mix()), "take-map-mix.wav")}
+              >
+                <Download />
+                Export mix WAV
+              </button>
+            </div>
+            {timeline.length > 0 && (
+              <div className="timeline" aria-label="Mix timeline">
+                {timeline.map((t, n) => (
+                  <button
+                    key={n}
+                    style={{
+                      flexGrow: t.length,
+                      marginRight: n === timeline.length - 1 ? 0 : gapMs / 70,
+                    }}
+                    title={lines[n]}
+                    aria-label={`Play mix from line ${n + 1}`}
+                    onClick={() => {
+                      focusLine(n);
+                      if (playing === mixId && player.current) {
+                        player.current.currentTime = t.start;
+                        if (paused) togglePlayback();
+                      } else play(mixId, t.start);
+                    }}
+                  >
+                    {n + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="timing" role="group" aria-label="Mix timing">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={trim}
+                  onChange={(e) => {
+                    silence();
+                    setTrim(e.target.checked);
+                  }}
+                />{" "}
+                Shorten long pauses
+              </label>
+              <label>
+                Between lines{" "}
+                <select
+                  value={gapMs}
+                  onChange={(e) => {
+                    silence();
+                    setGap(Number(e.target.value));
+                  }}
+                >
+                  {[0, 150, 250, 400, 600, 1000].map((ms) => (
+                    <option key={ms} value={ms}>
+                      {ms} ms
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span aria-live="polite">
+                {trim
+                  ? cuts.length
+                    ? removed.toFixed(2) + " s removed from quiet pauses"
+                    : "No long quiet pauses found"
+                  : "Keep pauses within each take"}
+              </span>
+            </div>
+          </section>
+        )}
         <div className="heading scriptTitle">
-          {!review && <h2>Script</h2>}
-          {!busy && !review && (
+          <h2>Script</h2>
+          {!busy && (
             <div className="tools">
               <input
                 hidden
@@ -827,32 +957,42 @@ function App() {
                   if (f) void importScript(f);
                 }}
               />
-              <button
-                className="ghost"
-                title="Accepts .txt, .md, .json (1 MB) and .docx, .pdf (5 MB)"
-                onClick={() => scriptFile.current?.click()}
-              >
-                <Upload size={15} />
-                Import script
-              </button>
+              {(!review || editing) && (
+                <button
+                  className="ghost"
+                  title="Accepts .txt, .md, .json (1 MB) and .docx, .pdf (5 MB)"
+                  onClick={() => scriptFile.current?.click()}
+                >
+                  <Upload size={15} />
+                  Import script
+                </button>
+              )}
               {editing && prior !== null && (
                 <button
                   onClick={() => {
-                    edit(prior);
-                    restore(null);
-                    warn("");
-                    toggle(false);
+                    if (review) {
+                      setDraft(prior);
+                      restore(null);
+                      warn("");
+                    } else {
+                      edit(prior);
+                      restore(null);
+                      warn("");
+                      toggle(false);
+                    }
                   }}
                 >
                   Undo import
                 </button>
               )}
+              {editing && (
+                <button className="ghost" onClick={cancelEditor}>
+                  Cancel
+                </button>
+              )}
               <button
-                disabled={editing && !lines.length}
-                onClick={() => {
-                  restore(null);
-                  toggle(!editing);
-                }}
+                disabled={editing && !draftLines.length}
+                onClick={() => (editing ? applyEditor() : openEditor())}
               >
                 {editing ? <Check /> : <Pencil />}
                 {editing ? "Done" : "Edit script"}
@@ -862,10 +1002,15 @@ function App() {
         </div>
         {editing ? (
           <>
-            <div className="tools">
-              <span>{lines.length} script lines</span>
-              {script !== splitScript(script) && (
-                <button onClick={() => edit(splitScript(script))}>
+            <div className="tools editor-meta">
+              <span>{draftLines.length} script lines</span>
+              {review && (
+                <span className="editor-note">
+                  Your audio stays intact and re-matches on Done.
+                </span>
+              )}
+              {draft !== splitScript(draft) && (
+                <button onClick={() => setDraft(splitScript(draft))}>
                   Split into sentences
                 </button>
               )}
@@ -873,104 +1018,12 @@ function App() {
             <textarea
               aria-label="Script text"
               autoFocus
-              value={script}
-              onChange={(e) => edit(e.target.value)}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
             />
           </>
         ) : (
           <>
-            {review && (
-              <section className="mix">
-                <div>
-                  <strong>Mix timeline</strong>
-                  <span>
-                    {count === lines.length
-                      ? "Select a number to play from that line"
-                      : "Match every line to enable the mix."}
-                  </span>
-                </div>
-                <div className="tools">
-                  <button
-                    disabled={count !== lines.length}
-                    className={
-                      complete && !listened && pending < 0 ? "primary" : ""
-                    }
-                    onClick={() => play(mixId)}
-                  >
-                    {playing === mixId ? "Stop mix" : "Preview mix"}
-                  </button>
-                  <button
-                    disabled={count !== lines.length}
-                    className={listened ? "primary" : ""}
-                    onClick={() => save(wav(mix()), "take-map-mix.wav")}
-                  >
-                    <Download />
-                    Export mix WAV
-                  </button>
-                </div>
-                {timeline.length > 0 && (
-                  <div className="timeline" aria-label="Mix timeline">
-                    {timeline.map((t, n) => (
-                      <button
-                        key={n}
-                        style={{
-                          flexGrow: t.length,
-                          marginRight:
-                            n === timeline.length - 1 ? 0 : gapMs / 70,
-                        }}
-                        title={lines[n]}
-                        aria-label={`Play mix from line ${n + 1}`}
-                        onClick={() => {
-                          focusLine(n);
-                          if (playing === mixId && player.current) {
-                            player.current.currentTime = t.start;
-                            if (paused) togglePlayback();
-                          } else play(mixId, t.start);
-                        }}
-                      >
-                        {n + 1}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="timing" role="group" aria-label="Mix timing">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={trim}
-                      onChange={(e) => {
-                        silence();
-                        setTrim(e.target.checked);
-                      }}
-                    />{" "}
-                    Shorten long pauses
-                  </label>
-                  <label>
-                    Between lines{" "}
-                    <select
-                      value={gapMs}
-                      onChange={(e) => {
-                        silence();
-                        setGap(Number(e.target.value));
-                      }}
-                    >
-                      {[0, 150, 250, 400, 600, 1000].map((ms) => (
-                        <option key={ms} value={ms}>
-                          {ms} ms
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <span aria-live="polite">
-                    {trim
-                      ? cuts.length
-                        ? removed.toFixed(2) + " s removed from quiet pauses"
-                        : "No long quiet pauses found"
-                      : "Keep pauses within each take"}
-                  </span>
-                </div>
-              </section>
-            )}
             <div className={review ? "workspace" : ""}>
               <article>
                 {lines.map((line, n) => {

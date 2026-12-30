@@ -14,7 +14,7 @@ sh setup.sh
 npm run dev
 ```
 
-Setup downloads the [TinyASR](https://github.com/dkaraush/tinyasr) WASM runtime, [English model](https://huggingface.co/TelegramMessenger/TinyASR) and Silero VAD from the upstream demo and checks SHA-256 hashes. If hashes change, review upstream changes before updating checksums. Assets are ignored by Git. Keep the local server running. The browser processes speech locally without sending audio to a remote service.
+Setup downloads the [TinyASR](https://github.com/dkaraush/tinyasr) WASM runtime, [English model](https://huggingface.co/TelegramMessenger/TinyASR) and Silero VAD from the upstream demo and checks SHA-256 hashes. If hashes change, review upstream changes before updating checksums. Assets are ignored by Git. Keep the local server running. The browser processes speech locally without sending audio to a remote service. TinyASR runs with beam width 4 and receives your script (or the targeted retake line) via `tinyasr_session_set_context` so rare terms, scientific words, and proper names are biased toward your script during second-pass decoding.
 
 Read the sample in order 1, 2, 2, 4. Stop to audition takes. Download the full WAV and JSON before resetting or closing the tab. JSON line indices start at zero and times are seconds. A check flag means no confident match. Exact normalized wording is required for automatic matches. After stopping, listen to possible takes, add or dismiss them, and undo decisions as needed. Accepted takes enter the JSON export in recording order. Suggestions require similar beginnings and endings and can miss short lines or paraphrases. Identical script rows are deliberately left unresolved.
 

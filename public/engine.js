@@ -22,7 +22,20 @@ function read(p) {
   const mem = new Uint8Array(api.memory.buffer);
   return new TextDecoder().decode(mem.subarray(p, mem.indexOf(0, p)));
 }
-async function boot() {
+function putText(text) {
+  const bytes = new TextEncoder().encode(text + "\0");
+  return [put(bytes), bytes.byteLength];
+}
+function applyContext(context) {
+  const trimmed = typeof context === "string" ? context.trim() : "";
+  if (!trimmed) return;
+  const [empty, emptyLen] = putText("");
+  const [desc, descLen] = putText(trimmed.slice(0, 65536));
+  api.tinyasr_session_set_context(session, empty, desc, empty, 2.0);
+  api.tinyasr_dealloc(empty, emptyLen);
+  api.tinyasr_dealloc(desc, descLen);
+}
+async function boot(context) {
   const [wasm, a, v] = await Promise.all([
     fetch("/models/tinyasr.wasm").then((r) => r.arrayBuffer()),
     weights("en-ru-uk.tzf"),
@@ -40,22 +53,26 @@ async function boot() {
   api.tinyasr_dealloc(ap, a.length);
   api.tinyasr_dealloc(vp, v.length);
   if (!model) throw Error(read(err));
-  const lang = put(new TextEncoder().encode("en\0"));
+  const [lang, langLen] = putText("en");
+  // Beam width 4 enables TinyASR's second-pass decoder so context biasing applies.
   session = api.tinyasr_session_new(
     model,
     lang,
     api.tinyasr_clock(),
-    1,
+    4,
     0,
     err,
     512,
   );
+  api.tinyasr_dealloc(lang, langLen);
   if (!session) throw Error(read(err));
+  api.tinyasr_dealloc(err, 512);
+  applyContext(context);
   postMessage("ready");
 }
 onmessage = ({ data }) => {
-  if (data === "start")
-    return boot().catch((e) => postMessage({ error: String(e) }));
+  if (data === "start" || data?.cmd === "start")
+    return boot(data?.context).catch((e) => postMessage({ error: String(e) }));
   if (data === "stop") {
     postMessage(JSON.parse(read(api.tinyasr_session_finish(session))));
     api.tinyasr_session_free(session);
