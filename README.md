@@ -45,3 +45,23 @@ Scores are local heuristics, not calibrated probabilities. Starting from 100, de
 Set the script first. Choose Import audio and select a recording supported by the browser. WAV is the tested format. The app decodes and mixes channels to mono at 16 kHz locally, then transcribes again. Use the original WAV for retakes. A Mix WAV only contains selected clips. Import does not recover earlier stars or decisions.
 
 Wait for “Saved in this browser” before closing. One completed session is stored in IndexedDB, including audio, script, transcript, decisions and stars. Open the same address (including port) in the same browser profile. Active recordings and unsent script drafts are not saved. Avoid editing in multiple tabs. Discard removes the saved copy. Clearing site data or losing browser storage can erase the session. Keep a separate WAV backup.
+
+## Script files and individual retakes
+
+Before recording or importing audio, choose Import script. Select a UTF-8 .txt or .md file up to 1 MB, such as [sample-script.txt](sample-script.txt). Imported paragraphs split into sentences within each nonempty row. Existing line breaks are preserved. Pasted text can be split using Split into sentences. Common Markdown list and heading markers are stripped, but the heading text stays. Review the text, edit it or undo the import, then choose Done.
+
+In Review, choose Retake for any line, read it and stop. Exact matches join the line's takes, near matches go to Possible takes, and unrelated reads are discarded. Cancel keeps the previous session. The pace baseline uses the initial recording. Manual stars take priority. WAV includes appended retake audio. Mix WAV uses one starred clip per line. Reimporting the full WAV will transcribe it again without the target-line metadata.
+
+Run `node test/retake.mjs` against the dev server to test script import, recording a replacement, restoring preferences and cancellation. Set STUDIO_URL for a custom port.
+
+## Mix timing
+
+Set Between lines to adjust the silence inserted between clips (default 250 ms). Shorten long pauses is optional. It checks gaps of at least 700 ms between recognized words and keeps 160 ms at either end when every 10 ms frame in the middle is quiet. Noise or uncertain word boundaries may leave pauses intact. Preview mix and Mix WAV use the saved settings. Individual takes and the full WAV remain unchanged.
+
+## Studio controls
+
+Select a script row to compare its takes. The star picks the clip used by the mix. Click a numbered segment to play the mix from that line. Drag the waveform to seek in the active clip, mix or recording. Files & reset contains the original session WAV, JSON and discard action. Adjust pauses directly below the mix timeline. Takes appear beneath the selected sentence.
+
+With focus outside text, file and timing inputs, R starts or stops recording, T records a retake for the selected line, M previews the mix and Escape cancels a live retake or stops playback. Space plays or pauses when no button or disclosure is focused.
+
+Run `node test/layout.mjs` for responsive layout and playback checks. Run `node test/long.mjs` for a longer local import using repeated synthetic readings of the four sample sentences. Both use macOS speech synthesis and Chrome and support STUDIO_URL.

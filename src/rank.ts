@@ -6,6 +6,7 @@ export function rank(
   words: Word[],
   audio: Float32Array,
   rate: number,
+  baselineEnd = Infinity,
 ) {
   const metrics = takes.map((t) => {
     const samples = audio.subarray(
@@ -33,6 +34,7 @@ export function rank(
     };
   });
   const speeds = metrics
+    .filter((_, i) => takes[i].start < baselineEnd)
     .map((m) => m.speed)
     .filter(Boolean)
     .sort((a, b) => a - b);

@@ -16,3 +16,29 @@ test("render in script order, exclude neighbors, fade edges and preserve source"
   assert.equal(source[0], 0.5);
   assert.throws(() => assemble(source, [undefined], w));
 });
+test("trim only quiet long internal pauses and keep the source", () => {
+  const src = new Float32Array(rate * 2)
+    .fill(0.2, 0, rate / 2)
+    .fill(0.3, rate * 1.5);
+  const words = [
+    { start: 0, end: 0.5 },
+    { start: 1.5, end: 2 },
+  ];
+  const take = [{ start: 0, end: 2 }];
+  const before = src.slice();
+  const out = assemble(src, take, words, true);
+  assert.equal(out.length, rate * 1.32);
+  assert.equal(out.at(-200), src.at(-200));
+  assert.deepEqual(src, before);
+  src.fill(0.1, rate, rate + 200);
+  assert.equal(assemble(src, take, words, true).length, src.length);
+});
+test("preserve short pauses, vary spacing only between clips", () => {
+  const src = new Float32Array(rate * 2);
+  const w = [
+    { start: 0, end: 0.8 },
+    { start: 1.2, end: 2 },
+  ];
+  const t = { start: 0, end: 2 };
+  assert.equal(assemble(src, [t, t], w, true, 500).length, rate * 4.5);
+});

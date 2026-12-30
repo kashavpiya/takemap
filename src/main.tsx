@@ -1,6 +1,12 @@
+import { Waveform } from "./Waveform";
+import { readScript, splitScript } from "./script";
+import { appendRead, type Retake } from "./retake";
 import { get, set, del } from "idb-keyval";
 const sessionKey = "takemap-v1";
 type Snapshot = {
+  segments?: Retake[];
+  trim?: boolean;
+  gapMs?: number;
   script: string;
   words: Word[];
   samples: Float32Array<ArrayBuffer>;
@@ -9,10 +15,10 @@ type Snapshot = {
   decisions: Record<number, string>;
 };
 import { rank, recommend } from "./rank";
-import { assemble } from "./audio";
+import { assemble, pauseCuts } from "./audio";
 import { Star } from "lucide-react";
 import { compare } from "./comparison";
-import { useMemo, useState, useRef, useEffect } from "react";
+import { useLayoutEffect, useMemo, useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AudioLines,
@@ -68,10 +74,29 @@ function App() {
         .filter(Boolean),
     [script],
   );
-  const exact = useMemo(() => match(lines, words), [lines, words]);
+  const [trim, setTrim] = useState(false),
+    [gapMs, setGap] = useState(250);
+  const [segments, updateSegments] = useState<Retake[]>([]);
+  const [target, setTarget] = useState<number | null>(null);
+  const [notice, announce] = useState("");
+  const cancel = useRef(() => {});
+  const base = useMemo(
+    () => words.slice(0, segments[0]?.firstWord ?? words.length),
+    [words, segments],
+  );
+  const exact = useMemo(
+    () => [...match(lines, base), ...segments.flatMap((s) => s.exact)],
+    [lines, base, segments],
+  );
   const possible = useMemo(
-    () => (phase === "Review" ? suggest(lines, words, exact) : []),
-    [phase, lines, words, exact],
+    () =>
+      phase === "Review"
+        ? [
+            ...suggest(lines, base, exact),
+            ...segments.flatMap((s) => s.possible),
+          ]
+        : [],
+    [phase, lines, base, exact, segments],
   );
   const takes = useMemo(
     () =>
@@ -83,8 +108,10 @@ function App() {
   );
   const ratings = useMemo(
     () =>
-      phase === "Review" ? rank(takes, exact, words, audio.current, rate) : [],
-    [phase, takes, exact, words],
+      phase === "Review"
+        ? rank(takes, exact, words, audio.current, rate, segments[0]?.start)
+        : [],
+    [phase, takes, exact, words, segments],
   );
   const recommended = lines.map((_, n) =>
     ratings.length ? takes[recommend(takes, ratings, n)] : undefined,
@@ -99,6 +126,7 @@ function App() {
   const count = new Set(takes.map((t) => t.line)).size;
   function choose(i: number, value: string) {
     silence();
+    focusLine(possible[i].line);
     decide({ ...decisions, [i]: value });
   }
   const [storage, notify] = useState("");
@@ -112,6 +140,9 @@ function App() {
           return;
         }
         edit(data.script);
+        setTrim(data.trim ?? false);
+        setGap(data.gapMs ?? 250);
+        updateSegments(data.segments ?? []);
         setWords(data.words);
         audio.current = data.samples;
         meter(data.bars);
@@ -127,11 +158,14 @@ function App() {
         status("Ready");
       });
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (phase !== "Review") return;
     let current = true;
     notify("Saving…");
     const snapshot: Snapshot = {
+      trim,
+      gapMs,
+      segments,
       script,
       words,
       samples: audio.current,
@@ -149,7 +183,24 @@ function App() {
     return () => {
       current = false;
     };
-  }, [phase, script, words, bars, choices, decisions]);
+  }, [phase, script, words, bars, choices, decisions, segments, trim, gapMs]);
+  const scriptFile = useRef<HTMLInputElement>(null);
+  const [prior, restore] = useState<string | null>(null);
+  const [reading, loading] = useState(false);
+  async function importScript(file: File) {
+    loading(true);
+    warn("");
+    try {
+      const text = await readScript(file);
+      restore(script);
+      edit(text);
+      toggle(true);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Unable to read this script.");
+    } finally {
+      loading(false);
+    }
+  }
   const picker = useRef<HTMLInputElement>(null);
   const live = phase === "Recording",
     busy =
@@ -175,37 +226,70 @@ function App() {
       player.current = null;
     }
     select(-1);
+    setTrack(null);
+    pause(false);
   }
   const mixId = takes.length;
   function mix() {
-    return assemble(audio.current, preferred, words);
+    return assemble(audio.current, preferred, words, trim, gapMs);
   }
-  function play(i: number) {
+  const [track, setTrack] = useState<Float32Array | null>(null);
+  const [paused, pause] = useState(false);
+  function togglePlayback() {
+    const a = player.current;
+    if (!a) return play(-2);
+    if (a.paused)
+      void a.play().catch((err) => {
+        if (err.name !== "AbortError" && player.current === a) silence();
+      });
+    else a.pause();
+  }
+  function play(i: number, seek = 0) {
     silence();
     if (playing === i) return;
     const t = i <= -3 ? possible[-3 - i] : takes[i];
-    const a = new Audio(
-      URL.createObjectURL(
-        wav(
-          i === mixId
-            ? mix()
-            : t
-              ? audio.current.slice(
-                  Math.max(0, (t.start - 0.12) * rate),
-                  (t.end + 0.18) * rate,
-                )
-              : audio.current,
-        ),
-      ),
-    );
+    const data =
+      i === mixId
+        ? mix()
+        : t
+          ? audio.current.slice(
+              Math.max(0, (t.start - 0.12) * rate),
+              (t.end + 0.18) * rate,
+            )
+          : audio.current;
+    setTrack(data);
+    pause(false);
+    const a = new Audio(URL.createObjectURL(wav(data)));
+    if (seek) a.currentTime = seek;
+    a.onpause = () => {
+      if (player.current === a) pause(true);
+    };
+    a.onplay = () => {
+      if (player.current === a) pause(false);
+    };
     player.current = a;
     select(i);
-    a.onended = silence;
-    void a.play().catch(() => {
-      if (player.current === a) silence();
+    a.onended = () => {
+      if (player.current === a) {
+        if (i === mixId && !seek) heardMix(true);
+        silence();
+      }
+    };
+    void a.play().catch((err) => {
+      if (err.name !== "AbortError" && player.current === a) silence();
     });
   }
-  async function start(file?: File) {
+  async function start(file?: File, line?: number) {
+    announce("");
+    if (line !== undefined) {
+      silence();
+      setTarget(line);
+      focusLine(line);
+      clock(0);
+      meter([]);
+      window.scrollTo(0, 0);
+    }
+
     let imported: Float32Array | undefined;
     let cursor = 0;
 
@@ -230,6 +314,46 @@ function App() {
         samples.set(x, offset);
         offset += x.length;
       }
+      if (line !== undefined) {
+        const result = message
+          ? null
+          : appendRead(
+              audio.current,
+              words,
+              samples,
+              final,
+              line,
+              lines[line],
+              rate,
+            );
+        if (result) {
+          audio.current = result.audio;
+          setWords(result.words);
+          updateSegments([...segments, result.segment]);
+          announce(
+            "Line " +
+              (line + 1) +
+              (result.segment.exact.length
+                ? " · Retake added. Compare the takes below."
+                : " · Check Possible takes before adding."),
+          );
+        } else {
+          meter(bars);
+          warn(
+            message ||
+              "No match for line " +
+                (line + 1) +
+                ". Nothing changed. Try reading the full line again.",
+          );
+        }
+        clock(audio.current.length / rate);
+        setTarget(null);
+        preview([]);
+        status("Review");
+        stopFn.current = () => {};
+        cancel.current = () => {};
+        return;
+      }
       audio.current = samples;
       clock(total / rate);
       preview([]);
@@ -246,6 +370,8 @@ function App() {
       worker.postMessage("stop");
     }
     stopFn.current = stop;
+    cancel.current = () =>
+      finish("Retake canceled. Your previous audio is unchanged.");
     worker.onerror = () =>
       finish("Recognition stopped unexpectedly. Check the local model files.");
     worker.onmessage = ({ data }) => {
@@ -277,7 +403,7 @@ function App() {
         if (event.type === "commit" || event.type === "replace") {
           final =
             event.type === "commit" ? [...final, ...event.words] : event.words;
-          setWords(final);
+          if (line === undefined) setWords(final);
           preview([]);
         }
       }
@@ -340,6 +466,11 @@ function App() {
     notify("");
     audio.current = new Float32Array(0);
     setWords([]);
+    updateSegments([]);
+    focusLine(null);
+    setTrim(false);
+    setGap(250);
+    announce("");
     decide({});
     pick({});
     meter([]);
@@ -347,8 +478,80 @@ function App() {
     status("Ready");
     warn("");
   }
+  const pending = possible.findIndex((_, i) => !decisions[i]);
+  const nextLine = preferred.findIndex((t) => !t);
+  const [focus, focusLine] = useState<number | null>(null);
+  const active = focus ?? (pending >= 0 ? possible[pending].line : -1);
+  const [listened, heardMix] = useState(false);
+  useEffect(() => {
+    heardMix(false);
+  }, [choices, decisions, trim, gapMs, words]);
+  function showLine(n: number) {
+    focusLine(n);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("line-" + n)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
+  }
+  const selected = takes.flatMap((t, i) => (t.line === active ? [i] : []));
+  const complete = count === lines.length && lines.length > 0;
+  const timeline = useMemo(() => {
+    if (phase !== "Review" || !complete) return [];
+    let offset = 0;
+    return preferred.map((t) => {
+      const length = assemble(audio.current, [t], words, trim, 0).length / rate;
+      const item = { length, start: offset };
+      offset += length + gapMs / 1000;
+      return item;
+    });
+  }, [phase, complete, takes, choices, words, trim, gapMs]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        e.repeat ||
+        e.metaKey ||
+        e.altKey ||
+        e.ctrlKey ||
+        editing ||
+        reading ||
+        removing ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,[contenteditable]"))
+      )
+        return;
+      if (
+        e.code === "Space" &&
+        phase === "Review" &&
+        !(e.target instanceof HTMLElement && e.target.closest("button,summary"))
+      ) {
+        e.preventDefault();
+        togglePlayback();
+      }
+      if (e.key.toLowerCase() === "r") {
+        if (live) stopFn.current();
+        else if (phase === "Ready" && lines.length) void start();
+      }
+      if (e.key.toLowerCase() === "t" && phase === "Review" && active >= 0)
+        void start(undefined, active);
+      if (e.key === "Escape") {
+        if (live && target !== null) cancel.current();
+        else silence();
+      }
+      if (e.key.toLowerCase() === "m" && phase === "Review" && complete)
+        play(mixId);
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  if (reading) return <main>Opening script…</main>;
   if (removing) return <main>Removing saved recording…</main>;
   const review = phase === "Review";
+  const cuts =
+    review && trim
+      ? preferred.flatMap((t) => (t ? pauseCuts(audio.current, t, words) : []))
+      : [];
+  const removed = cuts.reduce((s, c) => s + c.to - c.from, 0) / rate;
   return (
     <>
       <header>
@@ -356,16 +559,95 @@ function App() {
           <AudioLines />
           Take Map
         </strong>
-        <span>
-          <ShieldCheck size={16} /> On this device
-        </span>
-      </header>
-      <main>
-        <div className="heading">
-          <h1>Recording studio</h1>
-          <small>ENGLISH · 16 KHZ</small>
+        <div className="tools">
+          {" "}
+          <details className="keys">
+            <summary>Shortcuts</summary>
+            <div>
+              R · Start or stop recording
+              <br />
+              Space · Play or pause
+              <br />T · Retake selected line
+              <br />M · Preview mix
+              <br />
+              Esc · Cancel retake or stop playback
+            </div>
+          </details>
+          <span>
+            <ShieldCheck size={16} /> On this device
+          </span>
         </div>
-        <section className="deck">
+      </header>
+      <main className={review ? "editing" : busy ? "working" : "preparing"}>
+        <div className="heading">
+          <div className="guide">
+            <h1>
+              {review
+                ? pending >= 0
+                  ? "Check line " + (possible[pending].line + 1)
+                  : !complete
+                    ? "Record line " + (nextLine + 1)
+                    : listened
+                      ? "Save your mix"
+                      : "Listen to your mix"
+                : editing
+                  ? "Edit your script"
+                  : live
+                    ? "Read your script"
+                    : busy
+                      ? phase + "…"
+                      : "Start with your script"}
+            </h1>
+            <p>
+              {review
+                ? pending >= 0
+                  ? "A read differs from the script. Listen, then add or dismiss it."
+                  : !complete
+                    ? "This line has no take yet. Record it to finish your mix."
+                    : listened
+                      ? "Download the mix, or select a line below to change its take."
+                      : "Each line has a starred take. Preview them together before exporting."
+                : editing
+                  ? "Review the sentence breaks, then choose Done."
+                  : live
+                    ? "Repeat a line to try again. Stop when you’re finished."
+                    : busy
+                      ? "Your audio stays on this device."
+                      : "Edit the sample or import a script, then record or import audio."}
+            </p>
+          </div>
+          {review &&
+            (pending >= 0 ? (
+              <button
+                className="primary"
+                onClick={() => {
+                  showLine(possible[pending].line);
+                  play(-3 - pending);
+                }}
+              >
+                {playing === -3 - pending
+                  ? "Stop"
+                  : "Listen to line " + (possible[pending].line + 1)}
+              </button>
+            ) : !complete ? (
+              <button
+                className="primary"
+                onClick={() => start(undefined, nextLine)}
+              >
+                <Mic />
+                Record line {nextLine + 1}
+              </button>
+            ) : null)}
+        </div>
+        {target !== null && (
+          <div className="prompt">
+            <small>RETAKE · LINE {target + 1}</small>
+            <div>{lines[target]}</div>
+          </div>
+        )}
+        <section
+          className={"deck " + (review ? "review" : busy ? "busy" : "ready")}
+        >
           <div className="row">
             <span className="state">
               <i />
@@ -373,14 +655,36 @@ function App() {
             </span>
             <b>{timer(time)}</b>
           </div>
-          <div className="wave">
-            {Array.from({ length: 120 }, (_, i) => (
-              <em
-                key={i}
-                style={{ height: 3 + 55 * (bars[i + bars.length - 120] ?? 0) }}
-              />
-            ))}
-          </div>
+          {review ? (
+            <Waveform
+              samples={track ?? audio.current}
+              player={player.current}
+              label={
+                playing === mixId
+                  ? "Script mix"
+                  : playing >= 0
+                    ? "Line " + (takes[playing]?.line + 1)
+                    : playing <= -3
+                      ? "Suggested take"
+                      : "Full recording"
+              }
+              onSeek={(s) => {
+                if (player.current) player.current.currentTime = s;
+                else play(-2, s);
+              }}
+            />
+          ) : (
+            <div className="wave">
+              {Array.from({ length: 120 }, (_, i) => (
+                <em
+                  key={i}
+                  style={{
+                    height: 3 + 55 * (bars[i + bars.length - 120] ?? 0),
+                  }}
+                />
+              ))}
+            </div>
+          )}
           <div className="row">
             <span>
               <Headphones size={16} />
@@ -388,40 +692,53 @@ function App() {
             </span>
             {review ? (
               <div className="tools">
+                {track && (
+                  <button onClick={togglePlayback}>
+                    {paused ? "Resume" : "Pause"}
+                  </button>
+                )}
                 <button onClick={() => play(-2)}>
                   {playing === -2 ? "Stop" : "Play all"}
                 </button>
-                <button
-                  onClick={() => save(wav(audio.current), "take-map.wav")}
-                >
-                  <Download /> WAV
-                </button>
-                <button
-                  onClick={() =>
-                    save(
-                      new Blob([
-                        JSON.stringify(
-                          {
-                            lines,
-                            takes,
-                            words,
-                            preferred,
-                            recommended,
-                            ratings,
-                          },
-                          null,
-                          2,
-                        ),
-                      ]),
-                      "take-map.json",
-                    )
-                  }
-                >
-                  JSON
-                </button>
-                <button title="Discard recording" onClick={reset}>
-                  <RotateCcw />
-                </button>
+                <details className="more">
+                  <summary>Files & reset</summary>
+                  <div>
+                    <button
+                      onClick={() => save(wav(audio.current), "take-map.wav")}
+                    >
+                      <Download /> Original WAV
+                    </button>
+                    <button
+                      onClick={() =>
+                        save(
+                          new Blob([
+                            JSON.stringify(
+                              {
+                                lines,
+                                takes,
+                                words,
+                                preferred,
+                                recommended,
+                                ratings,
+                                trim,
+                                gapMs,
+                                segments,
+                              },
+                              null,
+                              2,
+                            ),
+                          ]),
+                          "take-map.json",
+                        )
+                      }
+                    >
+                      Session JSON
+                    </button>
+                    <button title="Discard recording" onClick={reset}>
+                      <RotateCcw /> Discard recording
+                    </button>
+                  </div>
+                </details>
               </div>
             ) : (
               <div className="tools">
@@ -447,6 +764,11 @@ function App() {
                     </button>
                   </>
                 )}
+                {target !== null && live && (
+                  <button className="import" onClick={() => cancel.current()}>
+                    Cancel
+                  </button>
+                )}
                 <button
                   className="record"
                   disabled={editing || !lines.length || (busy && !live)}
@@ -454,7 +776,9 @@ function App() {
                 >
                   {live ? <Square /> : <Mic />}
                   {live
-                    ? "Stop recording"
+                    ? target !== null
+                      ? "Stop retake"
+                      : "Stop recording"
                     : busy
                       ? phase + "…"
                       : "Start recording"}
@@ -464,32 +788,72 @@ function App() {
           </div>
         </section>
         {review ? (
-          <p role="status">{storage}</p>
+          <p className="saved" role="status">
+            {storage}
+          </p>
         ) : (
           !busy && (
-            <p>
-              Set your script before recording or importing. This browser saves
-              one completed session locally. Discard deletes the saved copy.
-            </p>
+            <p>One session is saved in this browser when recording ends.</p>
           )
         )}
+        {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
-        <div className="heading">
-          <h2>Script</h2>
+        <div className="heading scriptTitle">
+          {!review && <h2>Script</h2>}
           {!busy && !review && (
-            <button
-              disabled={editing && !lines.length}
-              onClick={() => toggle(!editing)}
-            >
-              {editing ? <Check /> : <Pencil />}
-              {editing ? "Done" : "Edit script"}
-            </button>
+            <div className="tools">
+              <small>TXT · MD · MARKDOWN · 1 MB max</small>
+              <input
+                hidden
+                type="file"
+                ref={scriptFile}
+                accept=".txt,.md,.markdown"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void importScript(f);
+                }}
+              />
+              <button onClick={() => scriptFile.current?.click()}>
+                Import script
+              </button>
+              {editing && prior !== null && (
+                <button
+                  onClick={() => {
+                    edit(prior);
+                    restore(null);
+                    warn("");
+                    toggle(false);
+                  }}
+                >
+                  Undo import
+                </button>
+              )}
+              <button
+                disabled={editing && !lines.length}
+                onClick={() => {
+                  restore(null);
+                  toggle(!editing);
+                }}
+              >
+                {editing ? <Check /> : <Pencil />}
+                {editing ? "Done" : "Edit script"}
+              </button>
+            </div>
           )}
         </div>
         {editing ? (
           <>
-            <p>Put each line on a separate row.</p>
+            <div className="tools">
+              <span>{lines.length} script lines</span>
+              {script !== splitScript(script) && (
+                <button onClick={() => edit(splitScript(script))}>
+                  Split into sentences
+                </button>
+              )}
+            </div>
             <textarea
+              aria-label="Script text"
               autoFocus
               value={script}
               onChange={(e) => edit(e.target.value)}
@@ -497,197 +861,300 @@ function App() {
           </>
         ) : (
           <>
-            {possible.length > 0 && (
-              <section className="suggestions">
-                <h3>Possible takes</h3>
-                <p>
-                  Listen before adding. Only accepted takes count toward your
-                  script.
-                </p>
-                {possible.map((t, i) => (
-                  <div className="candidate" key={i}>
-                    <div>
-                      <strong>
-                        Line {t.line + 1} · {timer(t.start)}
-                      </strong>
-                      {compare(lines[t.line], t.text).map((row, k) => (
-                        <div key={k} className="comparison">
-                          <small>{k ? "Heard" : "Script"}</small>
-                          <div>
-                            {row.map(({ word, changed }, j) => (
-                              <span key={j}>
-                                {changed ? <mark>{word}</mark> : word}{" "}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="tools">
-                      <button onClick={() => play(-3 - i)}>
-                        {playing === -3 - i ? "Stop" : "Listen"}
-                      </button>
-                      {decisions[i] ? (
-                        <>
-                          {decisions[i] === "accepted" ? "Added" : "Dismissed"}
-                          <button onClick={() => choose(i, "")}>Undo</button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            className="add"
-                            onClick={() => choose(i, "accepted")}
-                          >
-                            Add take
-                          </button>
-                          <button onClick={() => choose(i, "dismissed")}>
-                            Dismiss
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </section>
-            )}
-            {review && (
-              <p>
-                The highest score gets the star. Ties go to the earliest take.
-                Star any other take to override.
-              </p>
-            )}
             {review && (
               <section className="mix">
                 <div>
-                  <strong>Script mix</strong>
+                  <strong>Mix timeline</strong>
                   <span>
                     {count === lines.length
-                      ? "Starred takes in order · 250 ms between lines"
+                      ? "Select a number to play from that line"
                       : "Match every line to enable the mix."}
                   </span>
                 </div>
                 <div className="tools">
                   <button
                     disabled={count !== lines.length}
+                    className={
+                      complete && !listened && pending < 0 ? "primary" : ""
+                    }
                     onClick={() => play(mixId)}
                   >
                     {playing === mixId ? "Stop mix" : "Preview mix"}
                   </button>
                   <button
                     disabled={count !== lines.length}
-                    className="add"
+                    className={listened ? "primary" : ""}
                     onClick={() => save(wav(mix()), "take-map-mix.wav")}
                   >
                     <Download />
-                    Mix WAV
+                    Export mix WAV
                   </button>
+                </div>
+                {timeline.length > 0 && (
+                  <div className="timeline" aria-label="Mix timeline">
+                    {timeline.map((t, n) => (
+                      <button
+                        key={n}
+                        style={{
+                          flexGrow: t.length,
+                          marginRight:
+                            n === timeline.length - 1 ? 0 : gapMs / 70,
+                        }}
+                        title={lines[n]}
+                        aria-label={`Play mix from line ${n + 1}`}
+                        onClick={() => {
+                          focusLine(n);
+                          if (playing === mixId && player.current) {
+                            player.current.currentTime = t.start;
+                            if (paused) togglePlayback();
+                          } else play(mixId, t.start);
+                        }}
+                      >
+                        {n + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="timing" role="group" aria-label="Mix timing">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={trim}
+                      onChange={(e) => {
+                        silence();
+                        setTrim(e.target.checked);
+                      }}
+                    />{" "}
+                    Shorten long pauses
+                  </label>
+                  <label>
+                    Between lines{" "}
+                    <select
+                      value={gapMs}
+                      onChange={(e) => {
+                        silence();
+                        setGap(Number(e.target.value));
+                      }}
+                    >
+                      {[0, 150, 250, 400, 600, 1000].map((ms) => (
+                        <option key={ms} value={ms}>
+                          {ms} ms
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span aria-live="polite">
+                    {trim
+                      ? cuts.length
+                        ? removed.toFixed(2) + " s removed from quiet pauses"
+                        : "No long quiet pauses found"
+                      : "Keep pauses within each take"}
+                  </span>
                 </div>
               </section>
             )}
-            {review && (
-              <details>
-                <summary>How are takes scored?</summary>
-                <p>
-                  Each take starts at 100. Points come off for changed wording,
-                  very low volume, near-clipping peaks, pauses over 450 ms and
-                  unusual pace compared with this recording. Pace needs at least
-                  three takes. Scores are estimates. Listen for tone and
-                  expression yourself.
-                </p>
-              </details>
-            )}
-            <article>
-              {lines.map((line, n) => {
-                const indexes = takes.flatMap((t, i) =>
-                  t.line === n ? [i] : [],
-                );
-                return (
-                  <div className="line" key={n}>
-                    <small>{String(n + 1).padStart(2, "0")}</small>
-                    <div>
-                      {line}
-                      {review && indexes.length > 1 && (
-                        <div className="scores">
-                          {indexes.map((i, k) => (
-                            <div key={i} className="score">
-                              <strong>
-                                Take {k + 1} · {ratings[i].score}/100
-                              </strong>
-                              {recommended[n] === takes[i] && (
-                                <b>Recommended</b>
-                              )}
-                              <span>
-                                {ratings[i].flags.join(" · ") || "No flags"}
-                              </span>
+            <div className={review ? "workspace" : ""}>
+              <article>
+                {lines.map((line, n) => {
+                  const hits = takes.filter((t) => t.line === n);
+                  return (
+                    <div
+                      id={"line-" + n}
+                      className={
+                        "scriptrow " +
+                        (review && active === n ? "current " : "") +
+                        (hits.length ? "matched" : "")
+                      }
+                      key={n}
+                    >
+                      <button
+                        className="readline"
+                        aria-expanded={review ? active === n : undefined}
+                        disabled={!review}
+                        aria-label={
+                          review ? "Select line " + (n + 1) : undefined
+                        }
+                        aria-pressed={review ? active === n : undefined}
+                        onClick={() => focusLine(active === n ? -1 : n)}
+                      >
+                        <small>{String(n + 1).padStart(2, "0")}</small>
+                        <div>{line}</div>
+                        <span>
+                          {possible.some(
+                            (t, i) => t.line === n && !decisions[i],
+                          ) ? (
+                            "Review take"
+                          ) : hits.length ? (
+                            <>
+                              <Check />
+                              {hits.length}{" "}
+                              {hits.length === 1 ? "take" : "takes"}
+                            </>
+                          ) : review ? (
+                            "Check line"
+                          ) : (
+                            ""
+                          )}
+                        </span>
+                      </button>
+                      {review && (
+                        <button
+                          className="redo"
+                          aria-label={`Retake line ${n + 1}`}
+                          title="Retake"
+                          onClick={() => start(undefined, n)}
+                        >
+                          <Mic />
+                          Retake
+                        </button>
+                      )}
+                      {review && active === n && (
+                        <aside>
+                          {possible.map(
+                            (t, i) =>
+                              t.line === n && (
+                                <div className="candidate" key={i}>
+                                  <div>
+                                    <strong>
+                                      Line {t.line + 1} · {timer(t.start)}
+                                    </strong>
+                                    {compare(lines[t.line], t.text).map(
+                                      (row, k) => (
+                                        <div key={k} className="comparison">
+                                          <small>
+                                            {k ? "Heard" : "Script"}
+                                          </small>
+                                          <div>
+                                            {row.map(({ word, changed }, j) => (
+                                              <span key={j}>
+                                                {changed ? (
+                                                  <mark>{word}</mark>
+                                                ) : (
+                                                  word
+                                                )}{" "}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      ),
+                                    )}
+                                  </div>
+                                  <div className="tools">
+                                    <button onClick={() => play(-3 - i)}>
+                                      {playing === -3 - i ? "Stop" : "Listen"}
+                                    </button>
+                                    {decisions[i] ? (
+                                      <>
+                                        {decisions[i] === "accepted"
+                                          ? "Added"
+                                          : "Dismissed"}
+                                        <button onClick={() => choose(i, "")}>
+                                          Undo
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <button
+                                          className="add"
+                                          onClick={() => choose(i, "accepted")}
+                                        >
+                                          Add take
+                                        </button>
+                                        <button
+                                          onClick={() => choose(i, "dismissed")}
+                                        >
+                                          Dismiss
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                              ),
+                          )}
+                          <p className="hint">
+                            {selected.length > 1
+                              ? "Play a take to compare. Star the one you want in the mix."
+                              : selected.length
+                                ? "The starred take plays in your mix."
+                                : ""}
+                          </p>{" "}
+                          {selected.map((i, k) => (
+                            <div className="entry" key={i}>
+                              <div className="take">
+                                <button onClick={() => play(i)}>
+                                  {playing === i ? <Square /> : <Play />}Take{" "}
+                                  {k + 1}
+                                </button>
+                                <small>
+                                  {(takes[i].end - takes[i].start).toFixed(1)} s
+                                </small>
+                                <button
+                                  title="Use in mix"
+                                  aria-pressed={preferred[active] === takes[i]}
+                                  aria-label={`Prefer line ${active + 1} take ${k + 1}`}
+                                  onClick={() => {
+                                    silence();
+                                    pick({
+                                      ...choices,
+                                      [active]: takes[i].start,
+                                    });
+                                  }}
+                                >
+                                  <Star />
+                                </button>
+                              </div>
+                              <div className="score">
+                                <strong>{ratings[i].score}/100</strong>
+                                {recommended[active] === takes[i] && (
+                                  <b>Recommended</b>
+                                )}
+                                {ratings[i].flags.join(" · ")}
+                              </div>
                             </div>
                           ))}
-                          {preferred[n] !== recommended[n] && (
+                          {!selected.length && <p>No confirmed take yet.</p>}
+                          {preferred[active] !== recommended[active] && (
                             <button
                               onClick={() => {
                                 silence();
                                 const next = { ...choices };
-                                delete next[n];
+                                delete next[active];
                                 pick(next);
                               }}
                             >
                               Use recommendation
                             </button>
                           )}
-                        </div>
-                      )}
+                          <details>
+                            <summary>How are takes scored?</summary>
+                            <p>
+                              Wording, volume, clipping, pauses and pace affect
+                              the score. The earliest take wins a tie. Star any
+                              take to use it in the mix.
+                            </p>
+                          </details>
+                        </aside>
+                      )}{" "}
                     </div>
-                    <aside>
-                      {indexes.length
-                        ? indexes.map((i, k) => (
-                            <div key={i} className="take">
-                              <button
-                                disabled={!review}
-                                key={i}
-                                onClick={() => play(i)}
-                              >
-                                {playing === i ? (
-                                  <Square />
-                                ) : review ? (
-                                  <Play />
-                                ) : (
-                                  <Check />
-                                )}
-                                Take {k + 1}
-                              </button>
-                              {review && (
-                                <button
-                                  aria-pressed={preferred[n] === takes[i]}
-                                  aria-label={`Prefer line ${n + 1} take ${k + 1}`}
-                                  onClick={() => {
-                                    silence();
-                                    pick({ ...choices, [n]: takes[i].start });
-                                  }}
-                                >
-                                  <Star />
-                                </button>
-                              )}
-                            </div>
-                          ))
-                        : review
-                          ? "Check line"
-                          : "—"}
-                    </aside>
-                  </div>
-                );
-              })}
-            </article>
+                  );
+                })}
+              </article>
+            </div>
           </>
         )}
-        <p>
-          {busy || review
-            ? [...words, ...partial].map((w) => w.text).join(" ") ||
-              (review ? "No speech recognized." : "Listening for speech…")
-            : "Read in any order. Repeat a line to record another take."}
-        </p>
+        <details open={!review}>
+          <summary>{review ? "Transcript" : "Reading guide"}</summary>
+          <p>
+            {busy || review
+              ? [...words, ...partial].map((w) => w.text).join(" ") ||
+                (review ? "No speech recognized." : "Listening for speech…")
+              : "Read in any order. Repeat a line to record another take."}
+          </p>
+        </details>
         {review && (
           <p>
-            Check unmatched lines against the recording. Download a WAV for a
-            permanent backup.
+            Original audio and session data are available under Files &amp;
+            reset.
           </p>
         )}
       </main>
