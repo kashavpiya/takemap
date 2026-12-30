@@ -1,0 +1,12 @@
+.DS_Store
+.env*
+!.env.example
+node_modules/
+dist/
+coverage/
+recordings/
+models/
+*.wav
+*.mp3
+*.webm
+*.onnx
