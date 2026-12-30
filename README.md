@@ -60,7 +60,7 @@ Set Between lines to adjust the silence inserted between clips (default 250 ms).
 
 ## Studio controls
 
-Select a script row to compare its takes. The star picks the clip used by the mix. Click a numbered segment to play the mix from that line. Drag the waveform to seek in the active clip, mix or recording. Files & reset contains the original session WAV, JSON and discard action. Expand Timing to adjust pauses. Takes appear beneath the selected sentence.
+Select a script row to compare its takes. The star picks the clip used by the mix. Click a numbered segment to play the mix from that line. Drag the waveform to seek in the active clip, mix or recording. Files & reset contains the original session WAV, JSON and discard action. Adjust pauses directly below the mix timeline. Takes appear beneath the selected sentence.
 
 With focus outside text, file and timing inputs, R starts or stops recording, T records a retake for the selected line, M previews the mix and Escape cancels a live retake or stops playback. Space plays or pauses when no button or disclosure is focused.
 

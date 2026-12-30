@@ -915,47 +915,42 @@ function App() {
                     ))}
                   </div>
                 )}
-                <details className="spacing">
-                  <summary>
-                    Timing · {gapMs} ms between lines{trim ? " · Trim on" : ""}
-                  </summary>
-                  <div className="timing">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={trim}
-                        onChange={(e) => {
-                          silence();
-                          setTrim(e.target.checked);
-                        }}
-                      />{" "}
-                      Shorten long pauses
-                    </label>
-                    <label>
-                      Between lines{" "}
-                      <select
-                        value={gapMs}
-                        onChange={(e) => {
-                          silence();
-                          setGap(Number(e.target.value));
-                        }}
-                      >
-                        {[0, 150, 250, 400, 600, 1000].map((ms) => (
-                          <option key={ms} value={ms}>
-                            {ms} ms
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <span aria-live="polite">
-                      {trim
-                        ? cuts.length
-                          ? removed.toFixed(2) + " s removed from quiet pauses"
-                          : "No long quiet pauses found"
-                        : "Keep pauses within each take"}
-                    </span>
-                  </div>
-                </details>
+                <div className="timing" role="group" aria-label="Mix timing">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={trim}
+                      onChange={(e) => {
+                        silence();
+                        setTrim(e.target.checked);
+                      }}
+                    />{" "}
+                    Shorten long pauses
+                  </label>
+                  <label>
+                    Between lines{" "}
+                    <select
+                      value={gapMs}
+                      onChange={(e) => {
+                        silence();
+                        setGap(Number(e.target.value));
+                      }}
+                    >
+                      {[0, 150, 250, 400, 600, 1000].map((ms) => (
+                        <option key={ms} value={ms}>
+                          {ms} ms
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span aria-live="polite">
+                    {trim
+                      ? cuts.length
+                        ? removed.toFixed(2) + " s removed from quiet pauses"
+                        : "No long quiet pauses found"
+                      : "Keep pauses within each take"}
+                  </span>
+                </div>
               </section>
             )}
             <div className={review ? "workspace" : ""}>

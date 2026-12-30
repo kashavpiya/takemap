@@ -115,13 +115,15 @@ try {
   }
   const mix = p.getByText("Export mix WAV");
   if (process.env.MIX_TEST) {
-    await p.locator(".spacing summary").click();
+    assert.ok(await p.getByLabel("Shorten long pauses").isVisible());
+    assert.ok(await p.getByLabel("Between lines").isVisible());
     await p.getByLabel("Shorten long pauses").check();
     await p.getByLabel("Between lines").selectOption("400");
     await p.getByText("Saved in this browser").waitFor();
     await p.reload();
     await p.getByText("Saved in this browser").waitFor();
-    await p.locator(".spacing summary").click();
+    assert.ok(await p.getByLabel("Shorten long pauses").isVisible());
+    assert.ok(await p.getByLabel("Between lines").isVisible());
     assert.ok(await p.getByLabel("Shorten long pauses").isChecked());
     assert.equal(await p.getByLabel("Between lines").inputValue(), "400");
     await p.getByText("Preview mix", { exact: true }).click();

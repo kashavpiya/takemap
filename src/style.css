@@ -280,13 +280,6 @@ em {
 .timeline button:hover {
   background: #b6d4bb;
 }
-.spacing {
-  width: 100%;
-}
-.spacing summary {
-  padding-block: 4px;
-  font-size: 13px;
-}
 .timing,
 .tools,
 .score,
@@ -295,8 +288,9 @@ em {
   flex-wrap: wrap;
 }
 .timing {
-  gap: 20px;
-  padding: 12px 0;
+  width: 100%;
+  gap: 8px 20px;
+  padding: 4px 0;
   font-size: 14px;
 }
 input {
