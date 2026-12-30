@@ -1,3 +1,4 @@
+import { Waveform } from "./Waveform";
 import { readScript } from "./script";
 import { appendRead, type Retake } from "./retake";
 import { get, set, del } from "idb-keyval";
@@ -224,29 +225,44 @@ function App() {
       player.current = null;
     }
     select(-1);
+    setTrack(null);
+    pause(false);
   }
   const mixId = takes.length;
   function mix() {
     return assemble(audio.current, preferred, words, trim, gapMs);
   }
-  function play(i: number) {
+  const [track, setTrack] = useState<Float32Array | null>(null);
+  const [paused, pause] = useState(false);
+  function togglePlayback() {
+    const a = player.current;
+    if (!a) return play(-2);
+    if (a.paused) void a.play().catch(silence);
+    else a.pause();
+  }
+  function play(i: number, seek = 0) {
     silence();
     if (playing === i) return;
     const t = i <= -3 ? possible[-3 - i] : takes[i];
-    const a = new Audio(
-      URL.createObjectURL(
-        wav(
-          i === mixId
-            ? mix()
-            : t
-              ? audio.current.slice(
-                  Math.max(0, (t.start - 0.12) * rate),
-                  (t.end + 0.18) * rate,
-                )
-              : audio.current,
-        ),
-      ),
-    );
+    const data =
+      i === mixId
+        ? mix()
+        : t
+          ? audio.current.slice(
+              Math.max(0, (t.start - 0.12) * rate),
+              (t.end + 0.18) * rate,
+            )
+          : audio.current;
+    setTrack(data);
+    pause(false);
+    const a = new Audio(URL.createObjectURL(wav(data)));
+    if (seek) a.currentTime = seek;
+    a.onpause = () => {
+      if (player.current === a) pause(true);
+    };
+    a.onplay = () => {
+      if (player.current === a) pause(false);
+    };
     player.current = a;
     select(i);
     a.onended = silence;
@@ -489,14 +505,36 @@ function App() {
             </span>
             <b>{timer(time)}</b>
           </div>
-          <div className="wave">
-            {Array.from({ length: 120 }, (_, i) => (
-              <em
-                key={i}
-                style={{ height: 3 + 55 * (bars[i + bars.length - 120] ?? 0) }}
-              />
-            ))}
-          </div>
+          {review ? (
+            <Waveform
+              samples={track ?? audio.current}
+              player={player.current}
+              label={
+                playing === mixId
+                  ? "Script mix"
+                  : playing >= 0
+                    ? "Line " + (takes[playing]?.line + 1)
+                    : playing <= -3
+                      ? "Suggested take"
+                      : "Full recording"
+              }
+              onSeek={(s) => {
+                if (player.current) player.current.currentTime = s;
+                else play(-2, s);
+              }}
+            />
+          ) : (
+            <div className="wave">
+              {Array.from({ length: 120 }, (_, i) => (
+                <em
+                  key={i}
+                  style={{
+                    height: 3 + 55 * (bars[i + bars.length - 120] ?? 0),
+                  }}
+                />
+              ))}
+            </div>
+          )}
           <div className="row">
             <span>
               <Headphones size={16} />
@@ -504,6 +542,11 @@ function App() {
             </span>
             {review ? (
               <div className="tools">
+                {track && (
+                  <button onClick={togglePlayback}>
+                    {paused ? "Resume" : "Pause"}
+                  </button>
+                )}
                 <button onClick={() => play(-2)}>
                   {playing === -2 ? "Stop" : "Play all"}
                 </button>
