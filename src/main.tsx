@@ -27,7 +27,7 @@ import {
   Headphones,
 } from "lucide-react";
 import { match, suggest, type Word } from "./match";
-import { capture, rate, wav } from "./audio";
+import { decode, capture, rate, wav } from "./audio";
 import "./style.css";
 const demo = [
   "The sun is rising over the mountains.",
@@ -150,9 +150,11 @@ function App() {
       current = false;
     };
   }, [phase, script, words, bars, choices, decisions]);
+  const picker = useRef<HTMLInputElement>(null);
   const live = phase === "Recording",
     busy =
       phase === "Restoring" ||
+      phase === "Importing" ||
       live ||
       phase === "Starting" ||
       phase === "Finishing";
@@ -203,8 +205,11 @@ function App() {
       if (player.current === a) silence();
     });
   }
-  async function start() {
-    status("Starting");
+  async function start(file?: File) {
+    let imported: Float32Array | undefined;
+    let cursor = 0;
+
+    status(file ? "Importing" : "Starting");
     warn("");
     const worker = new Worker("/engine.js");
     const chunks: Float32Array[] = [];
@@ -252,6 +257,20 @@ function App() {
         finish();
         return;
       }
+      if (data === "next" || (data === "ready" && imported)) {
+        if (!imported) return;
+        if (cursor >= imported.length) {
+          stop();
+          return;
+        }
+        const chunk = imported.subarray(cursor, cursor + rate);
+        cursor += chunk.length;
+        clock(cursor / rate);
+        const peak = Math.max(...chunk.map(Math.abs));
+        meter((b) => [...b.slice(-119), Math.min(1, peak * 5)]);
+        worker.postMessage({ importChunk: chunk });
+        return;
+      }
       if (data === "ready") return;
       for (const event of data) {
         if (event.type === "partial") preview([...event.open, ...event.tail]);
@@ -266,7 +285,7 @@ function App() {
     // Start capture on the click gesture. Queue samples until the worker is ready.
     let ready = false;
     worker.addEventListener("message", (e) => {
-      if (e.data === "ready") {
+      if (!file && e.data === "ready") {
         ready = true;
         for (const x of chunks) worker.postMessage(x);
         if (closed) worker.postMessage("stop");
@@ -274,6 +293,13 @@ function App() {
       }
     });
     try {
+      if (file) {
+        imported = await decode(file);
+        chunks.push(imported);
+        total = imported.length;
+        worker.postMessage("start");
+        return;
+      }
       release = await capture((x) => {
         if (closed) return;
         chunks.push(x);
@@ -288,7 +314,9 @@ function App() {
       worker.postMessage("start");
     } catch {
       finish(
-        "Microphone unavailable. Allow microphone access in Chrome and try again.",
+        file
+          ? "Could not decode this file. Try a WAV or MP3."
+          : "Microphone unavailable. Allow microphone access in Chrome and try again.",
       );
     }
   }
@@ -396,18 +424,42 @@ function App() {
                 </button>
               </div>
             ) : (
-              <button
-                className="record"
-                disabled={editing || !lines.length || (busy && !live)}
-                onClick={() => (live ? stopFn.current() : start())}
-              >
-                {live ? <Square /> : <Mic />}
-                {live
-                  ? "Stop recording"
-                  : busy
-                    ? phase + "…"
-                    : "Start recording"}
-              </button>
+              <div className="tools">
+                {!busy && (
+                  <>
+                    <input
+                      hidden
+                      ref={picker}
+                      type="file"
+                      accept="audio/*,.wav,.mp3,.m4a"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) void start(f);
+                      }}
+                    />
+                    <button
+                      className="import"
+                      disabled={editing || !lines.length}
+                      onClick={() => picker.current?.click()}
+                    >
+                      Import audio
+                    </button>
+                  </>
+                )}
+                <button
+                  className="record"
+                  disabled={editing || !lines.length || (busy && !live)}
+                  onClick={() => (live ? stopFn.current() : start())}
+                >
+                  {live ? <Square /> : <Mic />}
+                  {live
+                    ? "Stop recording"
+                    : busy
+                      ? phase + "…"
+                      : "Start recording"}
+                </button>
+              </div>
             )}
           </div>
         </section>
@@ -416,8 +468,8 @@ function App() {
         ) : (
           !busy && (
             <p>
-              After you stop, this browser saves one session locally. Discard
-              deletes the saved copy.
+              Set your script before recording or importing. This browser saves
+              one completed session locally. Discard deletes the saved copy.
             </p>
           )
         )}
@@ -629,7 +681,7 @@ function App() {
         <p>
           {busy || review
             ? [...words, ...partial].map((w) => w.text).join(" ") ||
-              "Listening for speech…"
+              (review ? "No speech recognized." : "Listening for speech…")
             : "Read in any order. Repeat a line to record another take."}
         </p>
         {review && (

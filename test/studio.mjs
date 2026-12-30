@@ -114,6 +114,22 @@ try {
   await p.getByText("Start recording").waitFor();
   await p.reload();
   await p.getByText("Start recording").waitFor();
+  const input = p.locator("input[type=file]");
+  await input.setInputFiles({
+    name: "invalid.wav",
+    mimeType: "audio/wav",
+    buffer: Buffer.from("bad"),
+  });
+  await p.getByRole("alert").waitFor({ timeout: 3000 });
+  await input.setInputFiles(dir + "/out.wav");
+  await p.getByText("Saved in this browser").waitFor({ timeout: 15000 });
+  await p.getByText("3 of 4 lines matched").waitFor({ timeout: 3000 });
+  await p.reload();
+  await p.getByText("Saved in this browser").waitFor({ timeout: 3000 });
+  await p
+    .getByRole("button", { name: "Take 2", exact: true })
+    .click({ timeout: 3000 });
+  await p.waitForFunction(() => document.querySelector("aside .lucide-square"));
 } finally {
   await b.close();
   rmSync(dir, { recursive: true });
