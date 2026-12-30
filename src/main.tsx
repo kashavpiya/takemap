@@ -1,3 +1,4 @@
+import { rank, recommend } from "./rank";
 import { assemble } from "./audio";
 import { Star } from "lucide-react";
 import { compare } from "./comparison";
@@ -62,15 +63,27 @@ function App() {
     () => (phase === "Review" ? suggest(lines, words, exact) : []),
     [phase, lines, words, exact],
   );
-  const takes = [
-    ...exact,
-    ...possible.filter((_, i) => decisions[i] === "accepted"),
-  ].sort((a, b) => a.start - b.start);
+  const takes = useMemo(
+    () =>
+      [
+        ...exact,
+        ...possible.filter((_, i) => decisions[i] === "accepted"),
+      ].sort((a, b) => a.start - b.start),
+    [exact, possible, decisions],
+  );
+  const ratings = useMemo(
+    () =>
+      phase === "Review" ? rank(takes, exact, words, audio.current, rate) : [],
+    [phase, takes, exact, words],
+  );
+  const recommended = lines.map((_, n) =>
+    ratings.length ? takes[recommend(takes, ratings, n)] : undefined,
+  );
   const [choices, pick] = useState<Record<number, number>>({});
   const preferred = lines.map(
     (_, line) =>
       takes.find((t) => t.line === line && t.start === choices[line]) ??
-      exact.find((t) => t.line === line) ??
+      recommended[line] ??
       takes.find((t) => t.line === line),
   );
   const count = new Set(takes.map((t) => t.line)).size;
@@ -281,7 +294,14 @@ function App() {
                     save(
                       new Blob([
                         JSON.stringify(
-                          { lines, takes, words, preferred },
+                          {
+                            lines,
+                            takes,
+                            words,
+                            preferred,
+                            recommended,
+                            ratings,
+                          },
                           null,
                           2,
                         ),
@@ -391,8 +411,8 @@ function App() {
             )}
             {review && (
               <p>
-                Star one take per line. The first exact match is selected by
-                default.
+                The highest score gets the star. Ties go to the earliest take.
+                Star any other take to override.
               </p>
             )}
             {review && (
@@ -423,6 +443,18 @@ function App() {
                 </div>
               </section>
             )}
+            {review && (
+              <details>
+                <summary>How are takes scored?</summary>
+                <p>
+                  Each take starts at 100. Points come off for changed wording,
+                  very low volume, near-clipping peaks, pauses over 450 ms and
+                  unusual pace compared with this recording. Pace needs at least
+                  three takes. Scores are estimates. Listen for tone and
+                  expression yourself.
+                </p>
+              </details>
+            )}
             <article>
               {lines.map((line, n) => {
                 const indexes = takes.flatMap((t, i) =>
@@ -431,7 +463,38 @@ function App() {
                 return (
                   <div className="line" key={n}>
                     <small>{String(n + 1).padStart(2, "0")}</small>
-                    <div>{line}</div>
+                    <div>
+                      {line}
+                      {review && indexes.length > 1 && (
+                        <div className="scores">
+                          {indexes.map((i, k) => (
+                            <div key={i} className="score">
+                              <strong>
+                                Take {k + 1} · {ratings[i].score}/100
+                              </strong>
+                              {recommended[n] === takes[i] && (
+                                <b>Recommended</b>
+                              )}
+                              <span>
+                                {ratings[i].flags.join(" · ") || "No flags"}
+                              </span>
+                            </div>
+                          ))}
+                          {preferred[n] !== recommended[n] && (
+                            <button
+                              onClick={() => {
+                                silence();
+                                const next = { ...choices };
+                                delete next[n];
+                                pick(next);
+                              }}
+                            >
+                              Use recommendation
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     <aside>
                       {indexes.length
                         ? indexes.map((i, k) => (

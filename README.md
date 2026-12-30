@@ -28,8 +28,14 @@ Run `REVIEW_TEST=1 npm run smoke` to exercise the manual review flow with a deli
 
 ## Edit and export
 
-After stopping, compare highlighted wording and listen to uncertain clips before accepting them. Each line defaults to its first exact take, falling back to its first accepted suggestion. Star another take to replace the selection. JSON includes the current preferred takes in script order.
+After stopping, compare highlighted wording and listen to uncertain clips before accepting them. Each line defaults to its highest-scoring accepted take. The earlier take wins a tie. Star another take to replace the selection. JSON includes the current preferred takes in script order.
 
 Preview mix plays one selected take per line. Mix WAV downloads the same mono 16 kHz edit with 250 ms gaps and 5 ms edge fades. Both require a match on every line. Check the cuts by ear because word timestamps are approximate. WAV always downloads the original session, including false starts and pauses.
 
 Use `MIX_TEST=1 npm run smoke` for the complete-script preview and download test.
+
+## Check automatic picks
+
+Read “The streets are empty and quiet” twice. Pause for about 0.8 seconds after “streets” the first time and read smoothly the second time. Stop and compare both scores. If recognized with a gap above 450 ms, the first take should show a pause penalty. Star the other take and select **Use recommendation** to restore the automatic pick.
+
+Scores are local heuristics, not calibrated probabilities. Starting from 100, deductions cover a manually accepted wording change, low RMS level, near-full-scale samples, the longest internal word gap and pace relative to the session median (three or more takes). They do not judge acting, expression, background noise or pronunciation. A deliberate pause can be penalized. JSON contains ratings in take order and recommendations and preferred picks in script order.

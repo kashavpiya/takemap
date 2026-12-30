@@ -62,20 +62,29 @@ try {
     await p.getByText("2 of 4 lines matched").waitFor();
     await click("Add take");
   }
-  await p.getByLabel("Prefer line 2 take 2").click();
+  const stars = [1, 2].map((n) => p.getByLabel("Prefer line 2 take " + n));
+  const auto = (await stars[0].getAttribute("aria-pressed")) === "true" ? 0 : 1;
+  assert.equal(await p.getByText("Recommended", { exact: true }).count(), 1);
+  await stars[1 - auto].click();
+  assert.equal(await stars[1 - auto].getAttribute("aria-pressed"), "true");
+  await p.getByText("Use recommendation").click();
+  assert.equal(await stars[auto].getAttribute("aria-pressed"), "true");
+  await stars[1].click();
   const download = p.waitForEvent("download");
   await p.getByText("JSON").click();
   await (await download).saveAs(dir + "/map.json");
-  const { takes, preferred } = JSON.parse(
+  const { takes, preferred, recommended, ratings } = JSON.parse(
     readFileSync(dir + "/map.json", "utf8"),
   );
   assert.deepEqual(
     takes.map((t) => t.line),
     [0, 1, 1, process.env.MIX_TEST ? 2 : 3],
   );
+  assert.deepEqual(recommended[1], takes[auto + 1]);
+  assert.ok(ratings[auto + 1].score >= ratings[2 - auto].score);
   assert.deepEqual(preferred[1], takes[2]);
   assert.ok(takes.every((t) => t.end > t.start));
-  await p.getByText("Take 2").click();
+  await p.getByRole("button", { name: "Take 2", exact: true }).click();
   await p.waitForFunction(() => document.querySelector("aside .lucide-square"));
   await p.waitForFunction(
     () => !document.querySelector("aside .lucide-square"),
