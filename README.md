@@ -2,7 +2,9 @@
 
 Know which lines you still need to record before you put the mic away.
 
-![Take Map — local-first voiceover studio](docs/poster.jpg)
+[![Take Map demo preview](docs/demo.gif)](https://github.com/kashavpiya/takemap/releases/tag/v0.1.0)
+
+**[Try live at takemap.piyakashav.xyz](https://takemap.piyakashav.xyz)** · **[Watch full 1080p demo with audio (v0.1.0)](https://github.com/kashavpiya/takemap/releases/tag/v0.1.0)**
 
 Paste or import a script (`.txt`, `.md`, `.json`, `.docx`, `.pdf`), record in any order, and audition every take of a line—all locally in desktop Chrome using [TinyASR](https://github.com/dkaraush/tinyasr) (WebAssembly) with zero audio leaving your device.
 
