@@ -15,7 +15,7 @@ type Snapshot = {
   decisions: Record<number, string>;
 };
 import { rank, recommend } from "./rank";
-import { assemble, pauseCuts } from "./audio";
+import { assemble, clipLength, pauseCuts } from "./audio";
 import { Star } from "lucide-react";
 import { compare } from "./comparison";
 import { useLayoutEffect, useMemo, useState, useRef, useEffect } from "react";
@@ -506,7 +506,7 @@ function App() {
     if (phase !== "Review" || !complete) return [];
     let offset = 0;
     return preferred.map((t) => {
-      const length = assemble(audio.current, [t], words, trim, 0).length / rate;
+      const length = clipLength(audio.current, t, words, trim) / rate;
       const item = { length, start: offset };
       offset += length + gapMs / 1000;
       return item;
