@@ -1,3 +1,6 @@
+import { assemble } from "./audio";
+import { Star } from "lucide-react";
+import { compare } from "./comparison";
 import { useMemo, useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -63,6 +66,13 @@ function App() {
     ...exact,
     ...possible.filter((_, i) => decisions[i] === "accepted"),
   ].sort((a, b) => a.start - b.start);
+  const [choices, pick] = useState<Record<number, number>>({});
+  const preferred = lines.map(
+    (_, line) =>
+      takes.find((t) => t.line === line && t.start === choices[line]) ??
+      exact.find((t) => t.line === line) ??
+      takes.find((t) => t.line === line),
+  );
   const count = new Set(takes.map((t) => t.line)).size;
   function choose(i: number, value: string) {
     silence();
@@ -87,6 +97,10 @@ function App() {
     }
     select(-1);
   }
+  const mixId = takes.length;
+  function mix() {
+    return assemble(audio.current, preferred, words);
+  }
   function play(i: number) {
     silence();
     if (playing === i) return;
@@ -94,12 +108,14 @@ function App() {
     const a = new Audio(
       URL.createObjectURL(
         wav(
-          t
-            ? audio.current.slice(
-                Math.max(0, (t.start - 0.12) * rate),
-                (t.end + 0.18) * rate,
-              )
-            : audio.current,
+          i === mixId
+            ? mix()
+            : t
+              ? audio.current.slice(
+                  Math.max(0, (t.start - 0.12) * rate),
+                  (t.end + 0.18) * rate,
+                )
+              : audio.current,
         ),
       ),
     );
@@ -206,6 +222,7 @@ function App() {
     audio.current = new Float32Array(0);
     setWords([]);
     decide({});
+    pick({});
     meter([]);
     clock(0);
     status("Ready");
@@ -263,7 +280,11 @@ function App() {
                   onClick={() =>
                     save(
                       new Blob([
-                        JSON.stringify({ lines, takes, words }, null, 2),
+                        JSON.stringify(
+                          { lines, takes, words, preferred },
+                          null,
+                          2,
+                        ),
                       ]),
                       "take-map.json",
                     )
@@ -328,8 +349,18 @@ function App() {
                       <strong>
                         Line {t.line + 1} · {timer(t.start)}
                       </strong>
-                      <div>{lines[t.line]}</div>
-                      <p>Heard “{t.text}”</p>
+                      {compare(lines[t.line], t.text).map((row, k) => (
+                        <div key={k} className="comparison">
+                          <small>{k ? "Heard" : "Script"}</small>
+                          <div>
+                            {row.map(({ word, changed }, j) => (
+                              <span key={j}>
+                                {changed ? <mark>{word}</mark> : word}{" "}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                     <div className="tools">
                       <button onClick={() => play(-3 - i)}>
@@ -358,6 +389,40 @@ function App() {
                 ))}
               </section>
             )}
+            {review && (
+              <p>
+                Star one take per line. The first exact match is selected by
+                default.
+              </p>
+            )}
+            {review && (
+              <section className="mix">
+                <div>
+                  <strong>Script mix</strong>
+                  <span>
+                    {count === lines.length
+                      ? "Starred takes in order · 250 ms between lines"
+                      : "Match every line to enable the mix."}
+                  </span>
+                </div>
+                <div className="tools">
+                  <button
+                    disabled={count !== lines.length}
+                    onClick={() => play(mixId)}
+                  >
+                    {playing === mixId ? "Stop mix" : "Preview mix"}
+                  </button>
+                  <button
+                    disabled={count !== lines.length}
+                    className="add"
+                    onClick={() => save(wav(mix()), "take-map-mix.wav")}
+                  >
+                    <Download />
+                    Mix WAV
+                  </button>
+                </div>
+              </section>
+            )}
             <article>
               {lines.map((line, n) => {
                 const indexes = takes.flatMap((t, i) =>
@@ -370,20 +435,34 @@ function App() {
                     <aside>
                       {indexes.length
                         ? indexes.map((i, k) => (
-                            <button
-                              disabled={!review}
-                              key={i}
-                              onClick={() => play(i)}
-                            >
-                              {playing === i ? (
-                                <Square />
-                              ) : review ? (
-                                <Play />
-                              ) : (
-                                <Check />
+                            <div key={i} className="take">
+                              <button
+                                disabled={!review}
+                                key={i}
+                                onClick={() => play(i)}
+                              >
+                                {playing === i ? (
+                                  <Square />
+                                ) : review ? (
+                                  <Play />
+                                ) : (
+                                  <Check />
+                                )}
+                                Take {k + 1}
+                              </button>
+                              {review && (
+                                <button
+                                  aria-pressed={preferred[n] === takes[i]}
+                                  aria-label={`Prefer line ${n + 1} take ${k + 1}`}
+                                  onClick={() => {
+                                    silence();
+                                    pick({ ...choices, [n]: takes[i].start });
+                                  }}
+                                >
+                                  <Star />
+                                </button>
                               )}
-                              Take {k + 1}
-                            </button>
+                            </div>
                           ))
                         : review
                           ? "Check line"

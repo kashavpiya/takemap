@@ -231,3 +231,58 @@ p {
   background: #20372b;
   color: white;
 }
+.comparison {
+  display: grid;
+  grid-template-columns: 65px 1fr;
+  margin: 6px 0;
+  align-items: baseline;
+}
+.comparison span {
+  display: inline;
+  font: inherit;
+}
+.comparison mark {
+  background: #ffdfa3;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.comparison + .comparison mark {
+  background: #ffd1c6;
+}
+.take {
+  display: flex;
+}
+.take:has(button + button) button:first-child {
+  border-radius: 20px 0 0 20px;
+}
+.take button + button {
+  border-radius: 0 20px 20px 0;
+  padding: 10px;
+  border-left: 1px solid #c6d4b3;
+}
+.take button[aria-pressed="true"] {
+  background: #28462d;
+  color: #c6fb78;
+}
+.take button[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.mix {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+  padding: 18px;
+  background: #e6eddf;
+  border-radius: 18px;
+}
+.mix strong {
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  margin-bottom: 5px;
+}
+.mix button:disabled {
+  opacity: 0.5;
+}

@@ -54,3 +54,38 @@ export async function capture(
     throw e;
   }
 }
+
+type Span = { start: number; end: number };
+// Keep padding within the neighboring word boundaries, even when reordering clips.
+export function assemble(
+  source: Float32Array,
+  selected: (Span | undefined)[],
+  words: Span[],
+) {
+  const gap = Math.round(rate * 0.25),
+    fade = Math.round(rate * 0.005);
+  const clips = selected.map((t) => {
+    if (!t) throw Error("Missing take");
+    let from = Math.max(0, t.start - 0.08),
+      to = t.end + 0.1;
+    for (const w of words) {
+      if (w.end <= t.start) from = Math.max(from, w.end);
+      if (w.start >= t.end) to = Math.min(to, w.start);
+    }
+    return source.subarray(Math.round(from * rate), Math.round(to * rate));
+  });
+  const result = new Float32Array(
+    clips.reduce((n, c) => n + c.length, 0) +
+      Math.max(0, clips.length - 1) * gap,
+  );
+  let offset = 0;
+  for (const clip of clips) {
+    result.set(clip, offset);
+    for (let i = 0; i < Math.min(fade, Math.floor(clip.length / 2)); i++) {
+      result[offset + i] *= i / fade;
+      result[offset + clip.length - 1 - i] *= i / fade;
+    }
+    offset += clip.length + gap;
+  }
+  return result;
+}
