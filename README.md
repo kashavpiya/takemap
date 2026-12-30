@@ -48,7 +48,7 @@ Wait for “Saved in this browser” before closing. One completed session is st
 
 ## Script files and individual retakes
 
-Before recording or importing audio, choose Import script. Select a UTF-8 .txt or .md file up to 1 MB, such as [sample-script.txt](sample-script.txt). Each nonempty row becomes a line. Common Markdown list and heading markers are stripped, but the heading text stays. Review the text, edit it or undo the import, then choose Done.
+Before recording or importing audio, choose Import script. Select a UTF-8 .txt or .md file up to 1 MB, such as [sample-script.txt](sample-script.txt). Imported paragraphs split into sentences within each nonempty row. Existing line breaks are preserved. Pasted text can be split using Split into sentences. Common Markdown list and heading markers are stripped, but the heading text stays. Review the text, edit it or undo the import, then choose Done.
 
 In Review, choose Retake for any line, read it and stop. Exact matches join the line's takes, near matches go to Possible takes, and unrelated reads are discarded. Cancel keeps the previous session. The pace baseline uses the initial recording. Manual stars take priority. WAV includes appended retake audio. Mix WAV uses one starred clip per line. Reimporting the full WAV will transcribe it again without the target-line metadata.
 
@@ -60,7 +60,7 @@ Set Between lines to adjust the silence inserted between clips (default 250 ms).
 
 ## Studio controls
 
-Select a script row to compare its takes. The star picks the clip used by the mix. Click a numbered segment to play the mix from that line. Drag the waveform to seek in the active clip, mix or recording. More contains the original session WAV, JSON and discard action. Expand Timing to adjust pauses. On smaller screens the comparison panel follows the script.
+Select a script row to compare its takes. The star picks the clip used by the mix. Click a numbered segment to play the mix from that line. Drag the waveform to seek in the active clip, mix or recording. Files & reset contains the original session WAV, JSON and discard action. Expand Timing to adjust pauses. Takes appear beneath the selected sentence.
 
 With focus outside text, file and timing inputs, R starts or stops recording, T records a retake for the selected line, M previews the mix and Escape cancels a live retake or stops playback. Space plays or pauses when no button or disclosure is focused.
 

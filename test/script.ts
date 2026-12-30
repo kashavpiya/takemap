@@ -21,3 +21,17 @@ test("reject empty, unsupported and binary scripts", async () => {
   ])
     await assert.rejects(readScript(file));
 });
+test("split paragraphs within rows while preserving titles, decimals and dialogue", async () => {
+  const text =
+    "Dr. Jones paid $3.50. “Really?” she asked. Yes!\nA deliberate break\nAnother phrase";
+  assert.equal(
+    await readScript(new File([text], "test.txt")),
+    "Dr. Jones paid $3.50.\n“Really?” she asked.\nYes!\nA deliberate break\nAnother phrase",
+  );
+  assert.equal(
+    await readScript(
+      new File(["- **Hello!** Are you ready? I am."], "test.md"),
+    ),
+    "Hello!\nAre you ready?\nI am.",
+  );
+});

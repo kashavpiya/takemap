@@ -21,5 +21,31 @@ export async function readScript(file: File) {
     .filter(Boolean);
   if (!lines.length)
     throw Error("This script is empty. Choose a file with text.");
-  return lines.join("\n");
+  return splitScript(lines.join("\n"));
+}
+// Split within existing rows so deliberate line breaks remain recording cues.
+const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+export function splitScript(text: string) {
+  return text
+    .split(/\r\n?|\n/)
+    .flatMap((row) => {
+      const result: string[] = [];
+      for (const { segment } of segmenter.segment(row)) {
+        const sentence = segment.trim();
+        if (!sentence) continue;
+        const previous = result.at(-1) ?? "";
+        const title = /\b(?:Mr|Mrs|Ms|Dr|Prof|Rev|Sr|Jr|St|e\.g|i\.e)\.$/i.test(
+          previous,
+        );
+        const initial =
+          /(?:^|\s)[A-Z]\.$/.test(previous) && /^[A-Z]/.test(sentence);
+        const attribution =
+          /[!?…\.]["”’]$/.test(previous) && /^[a-z]/.test(sentence);
+        if (title || initial || attribution)
+          result[result.length - 1] += " " + sentence;
+        else result.push(sentence);
+      }
+      return result;
+    })
+    .join("\n");
 }

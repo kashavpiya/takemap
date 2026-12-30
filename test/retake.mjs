@@ -39,7 +39,11 @@ try {
   });
   await p.getByText(/This script is empty/).waitFor();
   await p.getByText("A new day has begun.").waitFor();
-  await script.setInputFiles("sample-script.txt");
+  await script.setInputFiles("sample-paragraph.txt");
+  assert.equal(
+    (await p.getByRole("textbox").inputValue()).split("\n").length,
+    4,
+  );
   await p.getByText("Undo import").click();
   await script.setInputFiles("sample-script.txt");
   await p.getByRole("button", { name: "Done", exact: true }).click();

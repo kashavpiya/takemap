@@ -1,5 +1,5 @@
 import { Waveform } from "./Waveform";
-import { readScript } from "./script";
+import { readScript, splitScript } from "./script";
 import { appendRead, type Retake } from "./retake";
 import { get, set, del } from "idb-keyval";
 const sessionKey = "takemap-v1";
@@ -608,7 +608,7 @@ function App() {
                       ? "Download the mix, or select a line below to change its take."
                       : "Each line has a starred take. Preview them together before exporting."
                 : editing
-                  ? "Put one spoken line on each row."
+                  ? "Review the sentence breaks, then choose Done."
                   : live
                     ? "Repeat a line to try again. Stop when you’re finished."
                     : busy
@@ -802,6 +802,7 @@ function App() {
           {!review && <h2>Script</h2>}
           {!busy && !review && (
             <div className="tools">
+              <small>TXT · MD · MARKDOWN · 1 MB max</small>
               <input
                 hidden
                 type="file"
@@ -843,7 +844,16 @@ function App() {
         </div>
         {editing ? (
           <>
+            <div className="tools">
+              <span>{lines.length} script lines</span>
+              {script !== splitScript(script) && (
+                <button onClick={() => edit(splitScript(script))}>
+                  Split into sentences
+                </button>
+              )}
+            </div>
             <textarea
+              aria-label="Script text"
               autoFocus
               value={script}
               onChange={(e) => edit(e.target.value)}
