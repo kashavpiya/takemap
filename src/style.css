@@ -199,3 +199,35 @@ p {
     font-size: 12px;
   }
 }
+.suggestions {
+  border: 1px solid #e5d2a3;
+  background: #fff7e4;
+  border-radius: 18px;
+  padding: 20px;
+  margin-bottom: 18px;
+}
+.suggestions h3 {
+  margin: 0;
+}
+.candidate {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-top: 1px solid #e5d2a3;
+  padding: 14px 0;
+}
+.candidate strong {
+  font: 600 13px system-ui;
+  color: #845218;
+  letter-spacing: 0;
+  margin-bottom: 6px;
+}
+.candidate p {
+  margin: 6px 0 0;
+}
+.add {
+  background: #20372b;
+  color: white;
+}
