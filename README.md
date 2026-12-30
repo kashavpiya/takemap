@@ -64,4 +64,22 @@ Select a script row to compare its takes. The star picks the clip used by the mi
 
 With focus outside text, file and timing inputs, R starts or stops recording, T records a retake for the selected line, M previews the mix and Escape cancels a live retake or stops playback. Space plays or pauses when no button or disclosure is focused.
 
-Run `node test/layout.mjs` for responsive layout and playback checks. Run `node test/long.mjs` for a longer local import using repeated synthetic readings of the four sample sentences. Both use macOS speech synthesis and Chrome and support STUDIO_URL.
+Run `node test/layout.mjs` for responsive layout and playback checks. Run `node test/long.mjs` for a longer local import using repeated synthetic readings of the four sample sentences. Run `node test/long-varied.mjs` for a varied 24-sentence narration check with skips, retakes, false starts, and scientific terms. Both use macOS speech synthesis and Chrome and support STUDIO_URL.
+
+## Offline & privacy
+
+Production builds (`npm run build && npx vite preview`) register [sw.js](public/sw.js), which caches the app shell, Vite assets, and the local TinyASR model weights (`public/models/`) for offline reload. The service worker is intentionally disabled in `npm run dev` so live reload stays clean. All audio processing, script parsing, and session storage stay inside your browser with zero outbound requests.
+
+Run `node test/offline.mjs` after `npm run build` to verify service worker caching, zero non-localhost requests, offline reload, and offline transcription.
+
+## Dependencies & licenses
+
+All runtime dependencies use permissive open-source licenses:
+
+- `react` 19.3.1 / `react-dom` 19.3.1 — MIT
+- `fflate` 0.8.4 — MIT
+- `idb-keyval` 6.3.0 — Apache-2.0
+- `pdfjs-dist` 6.5.438 — Apache-2.0
+- `diff` 10.0.1 — BSD-3-Clause
+- `lucide-react` 1.96.0 — ISC
+- Downloaded locally via `setup.sh`: TinyASR runtime and English model (Apache-2.0) and Silero VAD
