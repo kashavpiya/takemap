@@ -802,12 +802,12 @@ function App() {
           {!review && <h2>Script</h2>}
           {!busy && !review && (
             <div className="tools">
-              <small>TXT · MD · MARKDOWN · 1 MB max</small>
+              <small>TXT · MD · JSON (1 MB) · DOCX · PDF (5 MB)</small>
               <input
                 hidden
                 type="file"
                 ref={scriptFile}
-                accept=".txt,.md,.markdown"
+                accept=".txt,.md,.markdown,.json,.docx,.pdf"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
