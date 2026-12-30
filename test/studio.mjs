@@ -121,7 +121,7 @@ try {
   await p.getByText("Start recording").waitFor();
   await p.reload();
   await p.getByText("Start recording").waitFor();
-  const input = p.locator("input[type=file]");
+  const input = p.locator("input[accept*=audio]");
   await input.setInputFiles({
     name: "invalid.wav",
     mimeType: "audio/wav",

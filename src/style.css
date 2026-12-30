@@ -335,3 +335,14 @@ summary {
 .deck .tools {
   flex-wrap: wrap;
 }
+.prompt {
+  font: 26px/1.5 Georgia;
+  padding: 18px;
+  background: #e3f6cd;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+aside .redo {
+  background: white;
+  border: 1px solid #b8c3b0;
+}

@@ -1,6 +1,8 @@
+import { appendRead, type Retake } from "./retake";
 import { get, set, del } from "idb-keyval";
 const sessionKey = "takemap-v1";
 type Snapshot = {
+  segments?: Retake[];
   script: string;
   words: Word[];
   samples: Float32Array<ArrayBuffer>;
@@ -68,10 +70,27 @@ function App() {
         .filter(Boolean),
     [script],
   );
-  const exact = useMemo(() => match(lines, words), [lines, words]);
+  const [segments, updateSegments] = useState<Retake[]>([]);
+  const [target, setTarget] = useState<number | null>(null);
+  const [notice, announce] = useState("");
+  const cancel = useRef(() => {});
+  const base = useMemo(
+    () => words.slice(0, segments[0]?.firstWord ?? words.length),
+    [words, segments],
+  );
+  const exact = useMemo(
+    () => [...match(lines, base), ...segments.flatMap((s) => s.exact)],
+    [lines, base, segments],
+  );
   const possible = useMemo(
-    () => (phase === "Review" ? suggest(lines, words, exact) : []),
-    [phase, lines, words, exact],
+    () =>
+      phase === "Review"
+        ? [
+            ...suggest(lines, base, exact),
+            ...segments.flatMap((s) => s.possible),
+          ]
+        : [],
+    [phase, lines, base, exact, segments],
   );
   const takes = useMemo(
     () =>
@@ -83,8 +102,10 @@ function App() {
   );
   const ratings = useMemo(
     () =>
-      phase === "Review" ? rank(takes, exact, words, audio.current, rate) : [],
-    [phase, takes, exact, words],
+      phase === "Review"
+        ? rank(takes, exact, words, audio.current, rate, segments[0]?.start)
+        : [],
+    [phase, takes, exact, words, segments],
   );
   const recommended = lines.map((_, n) =>
     ratings.length ? takes[recommend(takes, ratings, n)] : undefined,
@@ -112,6 +133,7 @@ function App() {
           return;
         }
         edit(data.script);
+        updateSegments(data.segments ?? []);
         setWords(data.words);
         audio.current = data.samples;
         meter(data.bars);
@@ -132,6 +154,7 @@ function App() {
     let current = true;
     notify("Saving…");
     const snapshot: Snapshot = {
+      segments,
       script,
       words,
       samples: audio.current,
@@ -149,7 +172,7 @@ function App() {
     return () => {
       current = false;
     };
-  }, [phase, script, words, bars, choices, decisions]);
+  }, [phase, script, words, bars, choices, decisions, segments]);
   const picker = useRef<HTMLInputElement>(null);
   const live = phase === "Recording",
     busy =
@@ -205,7 +228,16 @@ function App() {
       if (player.current === a) silence();
     });
   }
-  async function start(file?: File) {
+  async function start(file?: File, line?: number) {
+    announce("");
+    if (line !== undefined) {
+      silence();
+      setTarget(line);
+      clock(0);
+      meter([]);
+      window.scrollTo(0, 0);
+    }
+
     let imported: Float32Array | undefined;
     let cursor = 0;
 
@@ -230,6 +262,46 @@ function App() {
         samples.set(x, offset);
         offset += x.length;
       }
+      if (line !== undefined) {
+        const result = message
+          ? null
+          : appendRead(
+              audio.current,
+              words,
+              samples,
+              final,
+              line,
+              lines[line],
+              rate,
+            );
+        if (result) {
+          audio.current = result.audio;
+          setWords(result.words);
+          updateSegments([...segments, result.segment]);
+          announce(
+            "Line " +
+              (line + 1) +
+              (result.segment.exact.length
+                ? " · Retake added. Compare the takes below."
+                : " · Check Possible takes before adding."),
+          );
+        } else {
+          meter(bars);
+          warn(
+            message ||
+              "No match for line " +
+                (line + 1) +
+                ". Nothing changed. Try reading the full line again.",
+          );
+        }
+        clock(audio.current.length / rate);
+        setTarget(null);
+        preview([]);
+        status("Review");
+        stopFn.current = () => {};
+        cancel.current = () => {};
+        return;
+      }
       audio.current = samples;
       clock(total / rate);
       preview([]);
@@ -246,6 +318,8 @@ function App() {
       worker.postMessage("stop");
     }
     stopFn.current = stop;
+    cancel.current = () =>
+      finish("Retake canceled. Your previous audio is unchanged.");
     worker.onerror = () =>
       finish("Recognition stopped unexpectedly. Check the local model files.");
     worker.onmessage = ({ data }) => {
@@ -277,7 +351,7 @@ function App() {
         if (event.type === "commit" || event.type === "replace") {
           final =
             event.type === "commit" ? [...final, ...event.words] : event.words;
-          setWords(final);
+          if (line === undefined) setWords(final);
           preview([]);
         }
       }
@@ -340,6 +414,8 @@ function App() {
     notify("");
     audio.current = new Float32Array(0);
     setWords([]);
+    updateSegments([]);
+    announce("");
     decide({});
     pick({});
     meter([]);
@@ -365,6 +441,12 @@ function App() {
           <h1>Recording studio</h1>
           <small>ENGLISH · 16 KHZ</small>
         </div>
+        {target !== null && (
+          <div className="prompt">
+            <small>RETAKE · LINE {target + 1}</small>
+            <div>{lines[target]}</div>
+          </div>
+        )}
         <section className="deck">
           <div className="row">
             <span className="state">
@@ -408,6 +490,7 @@ function App() {
                             preferred,
                             recommended,
                             ratings,
+                            segments,
                           },
                           null,
                           2,
@@ -447,6 +530,11 @@ function App() {
                     </button>
                   </>
                 )}
+                {target !== null && live && (
+                  <button className="import" onClick={() => cancel.current()}>
+                    Cancel
+                  </button>
+                )}
                 <button
                   className="record"
                   disabled={editing || !lines.length || (busy && !live)}
@@ -454,7 +542,9 @@ function App() {
                 >
                   {live ? <Square /> : <Mic />}
                   {live
-                    ? "Stop recording"
+                    ? target !== null
+                      ? "Stop retake"
+                      : "Stop recording"
                     : busy
                       ? phase + "…"
                       : "Start recording"}
@@ -473,6 +563,7 @@ function App() {
             </p>
           )
         )}
+        {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="heading">
           <h2>Script</h2>
@@ -671,6 +762,16 @@ function App() {
                         : review
                           ? "Check line"
                           : "—"}
+                      {review && (
+                        <button
+                          className="redo"
+                          aria-label={`Retake line ${n + 1}`}
+                          onClick={() => start(undefined, n)}
+                        >
+                          <Mic />
+                          Retake
+                        </button>
+                      )}
                     </aside>
                   </div>
                 );

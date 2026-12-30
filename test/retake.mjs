@@ -1,0 +1,60 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+const dir = mkdtempSync(tmpdir() + "/takemap-");
+execFileSync("say", [
+  "-o",
+  dir + "/read.aiff",
+  "The sun is rising over the mountains. The streets are empty and quiet. The streets are empty and quiet. A new day has begun.",
+]);
+execFileSync("afconvert", [
+  dir + "/read.aiff",
+  dir + "/read.wav",
+  "-f",
+  "WAVE",
+  "-d",
+  "LEI16@16000",
+]);
+const b = await chromium.launch({
+  channel: "chrome",
+  args: [
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+    "--use-file-for-fake-audio-capture=" + dir + "/read.wav%noloop",
+  ],
+});
+try {
+  const context = await b.newContext();
+  let p = await context.newPage();
+  p.setDefaultTimeout(6000);
+  await p.goto(process.env.STUDIO_URL ?? "http://localhost:5173");
+  await p.locator('input[accept*="audio"]').setInputFiles(dir + "/read.wav");
+  const saved = p.getByText("Saved in this browser");
+  await saved.waitFor();
+  const second = p.getByLabel("Prefer line 2 take 2");
+  await second.click();
+  await p.getByLabel("Retake line 1").click();
+  await p.getByText("Stop retake").waitFor();
+  await p.waitForTimeout(3000);
+  await p.getByText("Stop retake").click();
+  await saved.waitFor();
+  await p.getByLabel("Prefer line 1 take 2").click();
+  await saved.waitFor();
+  await p.reload();
+  await saved.waitFor();
+  assert.equal(await second.getAttribute("aria-pressed"), "true");
+  assert.equal(
+    await p.getByLabel("Prefer line 1 take 2").getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(await p.locator("aside .take").count(), 5);
+  await p.getByLabel("Retake line 3").click();
+  await p.getByText("Cancel").click();
+  await saved.waitFor();
+  assert.equal(await p.locator("aside .take").count(), 5);
+} finally {
+  await b.close();
+  rmSync(dir, { recursive: true });
+}
