@@ -1,3 +1,4 @@
+import { assemble } from "./audio";
 import { Star } from "lucide-react";
 import { compare } from "./comparison";
 import { useMemo, useState, useRef, useEffect } from "react";
@@ -96,6 +97,10 @@ function App() {
     }
     select(-1);
   }
+  const mixId = takes.length;
+  function mix() {
+    return assemble(audio.current, preferred, words);
+  }
   function play(i: number) {
     silence();
     if (playing === i) return;
@@ -103,12 +108,14 @@ function App() {
     const a = new Audio(
       URL.createObjectURL(
         wav(
-          t
-            ? audio.current.slice(
-                Math.max(0, (t.start - 0.12) * rate),
-                (t.end + 0.18) * rate,
-              )
-            : audio.current,
+          i === mixId
+            ? mix()
+            : t
+              ? audio.current.slice(
+                  Math.max(0, (t.start - 0.12) * rate),
+                  (t.end + 0.18) * rate,
+                )
+              : audio.current,
         ),
       ),
     );
@@ -387,6 +394,34 @@ function App() {
                 Star one take per line. The first exact match is selected by
                 default.
               </p>
+            )}
+            {review && (
+              <section className="mix">
+                <div>
+                  <strong>Script mix</strong>
+                  <span>
+                    {count === lines.length
+                      ? "Starred takes in order · 250 ms between lines"
+                      : "Match every line to enable the mix."}
+                  </span>
+                </div>
+                <div className="tools">
+                  <button
+                    disabled={count !== lines.length}
+                    onClick={() => play(mixId)}
+                  >
+                    {playing === mixId ? "Stop mix" : "Preview mix"}
+                  </button>
+                  <button
+                    disabled={count !== lines.length}
+                    className="add"
+                    onClick={() => save(wav(mix()), "take-map-mix.wav")}
+                  >
+                    <Download />
+                    Mix WAV
+                  </button>
+                </div>
+              </section>
             )}
             <article>
               {lines.map((line, n) => {

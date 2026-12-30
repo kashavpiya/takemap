@@ -25,3 +25,11 @@ Run `npm test` and `npm run build`. With the dev server on port 5173, `npm run s
 See the [build plan](PLAN.md) for remaining work. This prototype holds the session in memory and is intended for short reads.
 
 Run `REVIEW_TEST=1 npm run smoke` to exercise the manual review flow with a deliberate word substitution. Set `STUDIO_URL` if using another port.
+
+## Edit and export
+
+After stopping, compare highlighted wording and listen to uncertain clips before accepting them. Each line defaults to its first exact take, falling back to its first accepted suggestion. Star another take to replace the selection. JSON includes the current preferred takes in script order.
+
+Preview mix plays one selected take per line. Mix WAV downloads the same mono 16 kHz edit with 250 ms gaps and 5 ms edge fades. Both require a match on every line. Check the cuts by ear because word timestamps are approximate. WAV always downloads the original session, including false starts and pauses.
+
+Use `MIX_TEST=1 npm run smoke` for the complete-script preview and download test.

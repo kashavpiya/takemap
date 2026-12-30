@@ -35,6 +35,14 @@ try {
     await script.fill((await script.inputValue()).replace("rising", "shining"));
     await p.getByText("Done").click();
   }
+  if (process.env.MIX_TEST) {
+    await p.getByText("Edit script").click();
+    const box = p.getByRole("textbox");
+    await box.fill(
+      (await box.inputValue()).replace("Somewhere, a window opens.\n", ""),
+    );
+    await p.getByText("Done").click();
+  }
   await p.getByText("Start recording").click();
   await p.getByText("Stop recording").waitFor({ timeout: 5000 });
   await p.waitForTimeout(8500);
@@ -63,7 +71,7 @@ try {
   );
   assert.deepEqual(
     takes.map((t) => t.line),
-    [0, 1, 1, 3],
+    [0, 1, 1, process.env.MIX_TEST ? 2 : 3],
   );
   assert.deepEqual(preferred[1], takes[2]);
   assert.ok(takes.every((t) => t.end > t.start));
@@ -72,6 +80,16 @@ try {
   await p.waitForFunction(
     () => !document.querySelector("aside .lucide-square"),
   );
+  const mix = p.getByText("Mix WAV");
+  if (process.env.MIX_TEST) {
+    await p.getByText("Preview mix").click();
+    await p.getByText("Stop mix").click();
+    const rendered = p.waitForEvent("download");
+    await mix.click();
+    await (await rendered).saveAs(dir + "/mix.wav");
+    const size = readFileSync(dir + "/mix.wav").length;
+    assert.ok(size > 4 * 32000 && size < 7 * 32000);
+  } else assert.ok(await mix.isDisabled());
   const wav = p.waitForEvent("download");
   await p.getByText("WAV", { exact: true }).click();
   await (await wav).saveAs(dir + "/out.wav");
