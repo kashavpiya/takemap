@@ -606,7 +606,7 @@ function App() {
       if (data.error) {
         const pack = getLanguage(lang);
         finish(
-          pack.local
+          modelUrl(pack).startsWith("/")
             ? "Could not start TinyASR. Run sh setup.sh and retry."
             : `Could not load the ${pack.label} model from Hugging Face. Check your connection and retry.`,
         );
@@ -1554,7 +1554,11 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+if (
+  import.meta.env.PROD &&
+  import.meta.env.VITE_REMOTE_MODELS !== "1" &&
+  "serviceWorker" in navigator
+) {
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js").catch(() => {});
   });

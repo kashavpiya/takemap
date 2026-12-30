@@ -6,6 +6,7 @@
     "test": "node --test test/*.ts",
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:space": "SPACE_BUILD=1 VITE_REMOTE_MODELS=1 tsc && SPACE_BUILD=1 VITE_REMOTE_MODELS=1 vite build && rm -f dist-space/models/en-ru-uk.tzf.gz dist-space/sw.js",
     "smoke": "node test/studio.mjs"
   },
   "repository": {

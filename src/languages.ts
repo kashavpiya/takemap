@@ -41,6 +41,12 @@ export function getLanguage(code: string | undefined): LanguagePack {
   return LANGUAGES.find((l) => l.code === code) ?? LANGUAGES[0];
 }
 
+const REMOTE_ALL =
+  typeof import.meta !== "undefined" &&
+  (import.meta as { env?: Record<string, string> }).env?.VITE_REMOTE_MODELS === "1";
+
 export function modelUrl(pack: LanguagePack): string {
-  return pack.local ? `/models/${pack.model}` : `${HF_MODEL_BASE}/${pack.model}`;
+  return pack.local && !REMOTE_ALL
+    ? `/models/${pack.model}`
+    : `${HF_MODEL_BASE}/${pack.model}`;
 }
