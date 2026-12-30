@@ -2,7 +2,14 @@
 
 Know which lines you still need to record before you put the mic away.
 
-Paste a script, record in any order, and audition every take of a line. The first version targets English voiceovers in desktop Chrome, with audio processed locally.
+![Take Map — local-first voiceover studio](docs/poster.jpg)
+
+Paste or import a script (`.txt`, `.md`, `.json`, `.docx`, `.pdf`), record in any order, and audition every take of a line—all locally in desktop Chrome using [TinyASR](https://github.com/dkaraush/tinyasr) (WebAssembly) with zero audio leaving your device.
+
+- **Script-aware recognition:** Runs TinyASR locally at beam width 4 with context biasing for rare terms, scientific words, and proper names.
+- **Review without silent errors:** Exact normalized reads attach automatically; close matches go to a side-by-side word-diff queue for listen/accept/dismiss/undo.
+- **Auto-scored takes & Mix WAV:** Ranks takes locally (wording, level, clipping, pauses, pace), auto-stars the best read, supports individual line retakes, trims verified quiet pauses, and exports a stitched **Mix WAV** alongside the untouched original **WAV** and **JSON**.
+- **Offline-ready & editable mid-session:** Persists sessions in IndexedDB, caches the app and model weights via service worker in production builds, and lets you edit or import scripts even after recording.
 
 ## Run locally
 
@@ -83,3 +90,7 @@ All runtime dependencies use permissive open-source licenses:
 - `diff` 10.0.1 — BSD-3-Clause
 - `lucide-react` 1.96.0 — ISC
 - Downloaded locally via `setup.sh`: TinyASR runtime and English model (Apache-2.0) and Silero VAD
+
+## License
+
+[MIT](LICENSE) © 2026 Kashav Piya
