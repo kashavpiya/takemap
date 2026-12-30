@@ -1,3 +1,13 @@
+import { get, set, del } from "idb-keyval";
+const sessionKey = "takemap-v1";
+type Snapshot = {
+  script: string;
+  words: Word[];
+  samples: Float32Array<ArrayBuffer>;
+  bars: number[];
+  choices: Record<number, number>;
+  decisions: Record<number, string>;
+};
 import { rank, recommend } from "./rank";
 import { assemble } from "./audio";
 import { Star } from "lucide-react";
@@ -39,7 +49,7 @@ function save(blob: Blob, name: string) {
 function App() {
   const [script, edit] = useState(demo),
     [editing, toggle] = useState(false),
-    [phase, status] = useState("Ready"),
+    [phase, status] = useState("Restoring"),
     [error, warn] = useState(""),
     [words, setWords] = useState<Word[]>([]),
     [partial, preview] = useState<Word[]>([]),
@@ -91,17 +101,71 @@ function App() {
     silence();
     decide({ ...decisions, [i]: value });
   }
-  const live = phase === "Recording",
-    busy = live || phase === "Starting" || phase === "Finishing";
+  const [storage, notify] = useState("");
+  const [removing, remove] = useState(false);
+  const saved = "Saved in this browser";
   useEffect(() => {
-    if (!busy && !time) return;
+    get<Snapshot>(sessionKey)
+      .then((data) => {
+        if (!data) {
+          status("Ready");
+          return;
+        }
+        edit(data.script);
+        setWords(data.words);
+        audio.current = data.samples;
+        meter(data.bars);
+        clock(data.samples.length / rate);
+        pick(data.choices);
+        decide(data.decisions);
+        status("Review");
+      })
+      .catch(() => {
+        warn(
+          "Could not restore browser storage. Download your WAV before closing.",
+        );
+        status("Ready");
+      });
+  }, []);
+  useEffect(() => {
+    if (phase !== "Review") return;
+    let current = true;
+    notify("Saving…");
+    const snapshot: Snapshot = {
+      script,
+      words,
+      samples: audio.current,
+      bars,
+      choices,
+      decisions,
+    };
+    set(sessionKey, snapshot)
+      .then(() => {
+        if (current) notify(saved);
+      })
+      .catch(() => {
+        if (current) notify("Save failed. Download the WAV before leaving.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [phase, script, words, bars, choices, decisions]);
+  const live = phase === "Recording",
+    busy =
+      phase === "Restoring" ||
+      live ||
+      phase === "Starting" ||
+      phase === "Finishing";
+  useEffect(() => {
+    if (phase === "Restoring" || (!busy && (!time || storage === saved)))
+      return;
     const protect = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, [busy, time]);
+  }, [busy, time, storage, phase]);
   function silence() {
     if (player.current) {
       player.current.pause();
@@ -228,10 +292,24 @@ function App() {
       );
     }
   }
-  function reset() {
-    if (!confirm("Discard this recording and its takes? Save your WAV first."))
+  async function reset() {
+    if (
+      !confirm(
+        "Delete this recording and its saved browser copy? Download your WAV first.",
+      )
+    )
       return;
     silence();
+    remove(true);
+    try {
+      await del(sessionKey);
+    } catch {
+      warn("Could not delete the saved copy. Your recording is still open.");
+      return;
+    } finally {
+      remove(false);
+    }
+    notify("");
     audio.current = new Float32Array(0);
     setWords([]);
     decide({});
@@ -241,6 +319,7 @@ function App() {
     status("Ready");
     warn("");
   }
+  if (removing) return <main>Removing saved recording…</main>;
   const review = phase === "Review";
   return (
     <>
@@ -332,6 +411,16 @@ function App() {
             )}
           </div>
         </section>
+        {review ? (
+          <p role="status">{storage}</p>
+        ) : (
+          !busy && (
+            <p>
+              After you stop, this browser saves one session locally. Discard
+              deletes the saved copy.
+            </p>
+          )
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="heading">
           <h2>Script</h2>
@@ -545,8 +634,8 @@ function App() {
         </p>
         {review && (
           <p>
-            Check unmatched lines against the recording. Save before leaving.
-            Audio stays in this tab.
+            Check unmatched lines against the recording. Download a WAV for a
+            permanent backup.
           </p>
         )}
       </main>

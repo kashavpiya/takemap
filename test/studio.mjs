@@ -89,6 +89,12 @@ try {
   await p.waitForFunction(
     () => !document.querySelector("aside .lucide-square"),
   );
+  await p.getByText("Saved in this browser").waitFor();
+  await p.reload();
+  await p.getByText("Saved in this browser").waitFor();
+  assert.equal(await stars[1].getAttribute("aria-pressed"), "true");
+  if (process.env.REVIEW_TEST)
+    assert.match(await p.locator(".candidate").innerText(), /Added/);
   const mix = p.getByText("Mix WAV");
   if (process.env.MIX_TEST) {
     await p.getByText("Preview mix").click();
@@ -103,6 +109,11 @@ try {
   await p.getByText("WAV", { exact: true }).click();
   await (await wav).saveAs(dir + "/out.wav");
   assert.equal(readFileSync(dir + "/out.wav").toString("ascii", 0, 4), "RIFF");
+  p.once("dialog", (dialog) => dialog.accept());
+  await p.getByTitle("Discard recording").click();
+  await p.getByText("Start recording").waitFor();
+  await p.reload();
+  await p.getByText("Start recording").waitFor();
 } finally {
   await b.close();
   rmSync(dir, { recursive: true });
