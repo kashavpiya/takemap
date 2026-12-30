@@ -426,7 +426,7 @@ function App() {
         imported = await decode(file);
         chunks.push(imported);
         total = imported.length;
-        worker.postMessage("start");
+        worker.postMessage({ cmd: "start", context: lines.join("\n") });
         return;
       }
       release = await capture((x) => {
@@ -440,7 +440,10 @@ function App() {
           meter((b) => [...b.slice(-119), Math.min(1, peak * 5)]);
         }
       }, stop);
-      worker.postMessage("start");
+      worker.postMessage({
+        cmd: "start",
+        context: line === undefined ? lines.join("\n") : lines[line],
+      });
     } catch {
       finish(
         file
