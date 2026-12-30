@@ -98,7 +98,7 @@ header strong svg {
   gap: 5px;
 }
 main {
-  padding-bottom: 96px;
+  padding-bottom: 40px;
 }
 h1,
 h2 {
@@ -875,6 +875,27 @@ textarea:focus {
   margin-top: 12px;
   font-size: 12.5px;
   color: var(--subtle);
+}
+.app-footer {
+  width: min(860px, 92%);
+  margin: 0 auto;
+  padding: 16px 0 36px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--subtle);
+}
+.app-footer a {
+  color: var(--muted);
+  text-decoration: none;
+}
+.app-footer a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .preparing {
   display: flex;

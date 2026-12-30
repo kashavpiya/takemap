@@ -1550,6 +1550,25 @@ function App() {
           </p>
         )}
       </main>
+      <footer className="app-footer">
+        <span>Open source (MIT) · Run locally</span>
+        <span aria-hidden="true">·</span>
+        <a
+          href="https://github.com/kashavpiya/takemap"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
+        <span aria-hidden="true">·</span>
+        <a
+          href="https://github.com/kashavpiya/takemap/releases/tag/v0.2.0"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Demo video
+        </a>
+      </footer>
     </>
   );
 }
