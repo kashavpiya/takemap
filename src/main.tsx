@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { compare } from "./comparison";
 import { useMemo, useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -64,6 +65,13 @@ function App() {
     ...exact,
     ...possible.filter((_, i) => decisions[i] === "accepted"),
   ].sort((a, b) => a.start - b.start);
+  const [choices, pick] = useState<Record<number, number>>({});
+  const preferred = lines.map(
+    (_, line) =>
+      takes.find((t) => t.line === line && t.start === choices[line]) ??
+      exact.find((t) => t.line === line) ??
+      takes.find((t) => t.line === line),
+  );
   const count = new Set(takes.map((t) => t.line)).size;
   function choose(i: number, value: string) {
     silence();
@@ -207,6 +215,7 @@ function App() {
     audio.current = new Float32Array(0);
     setWords([]);
     decide({});
+    pick({});
     meter([]);
     clock(0);
     status("Ready");
@@ -264,7 +273,11 @@ function App() {
                   onClick={() =>
                     save(
                       new Blob([
-                        JSON.stringify({ lines, takes, words }, null, 2),
+                        JSON.stringify(
+                          { lines, takes, words, preferred },
+                          null,
+                          2,
+                        ),
                       ]),
                       "take-map.json",
                     )
@@ -369,6 +382,12 @@ function App() {
                 ))}
               </section>
             )}
+            {review && (
+              <p>
+                Star one take per line. The first exact match is selected by
+                default.
+              </p>
+            )}
             <article>
               {lines.map((line, n) => {
                 const indexes = takes.flatMap((t, i) =>
@@ -381,20 +400,34 @@ function App() {
                     <aside>
                       {indexes.length
                         ? indexes.map((i, k) => (
-                            <button
-                              disabled={!review}
-                              key={i}
-                              onClick={() => play(i)}
-                            >
-                              {playing === i ? (
-                                <Square />
-                              ) : review ? (
-                                <Play />
-                              ) : (
-                                <Check />
+                            <div key={i} className="take">
+                              <button
+                                disabled={!review}
+                                key={i}
+                                onClick={() => play(i)}
+                              >
+                                {playing === i ? (
+                                  <Square />
+                                ) : review ? (
+                                  <Play />
+                                ) : (
+                                  <Check />
+                                )}
+                                Take {k + 1}
+                              </button>
+                              {review && (
+                                <button
+                                  aria-pressed={preferred[n] === takes[i]}
+                                  aria-label={`Prefer line ${n + 1} take ${k + 1}`}
+                                  onClick={() => {
+                                    silence();
+                                    pick({ ...choices, [n]: takes[i].start });
+                                  }}
+                                >
+                                  <Star />
+                                </button>
                               )}
-                              Take {k + 1}
-                            </button>
+                            </div>
                           ))
                         : review
                           ? "Check line"

@@ -54,14 +54,18 @@ try {
     await p.getByText("2 of 4 lines matched").waitFor();
     await click("Add take");
   }
+  await p.getByLabel("Prefer line 2 take 2").click();
   const download = p.waitForEvent("download");
   await p.getByText("JSON").click();
   await (await download).saveAs(dir + "/map.json");
-  const { takes } = JSON.parse(readFileSync(dir + "/map.json", "utf8"));
+  const { takes, preferred } = JSON.parse(
+    readFileSync(dir + "/map.json", "utf8"),
+  );
   assert.deepEqual(
     takes.map((t) => t.line),
     [0, 1, 1, 3],
   );
+  assert.deepEqual(preferred[1], takes[2]);
   assert.ok(takes.every((t) => t.end > t.start));
   await p.getByText("Take 2").click();
   await p.waitForFunction(() => document.querySelector("aside .lucide-square"));

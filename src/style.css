@@ -249,3 +249,21 @@ p {
 .comparison + .comparison mark {
   background: #ffd1c6;
 }
+.take {
+  display: flex;
+}
+.take:has(button + button) button:first-child {
+  border-radius: 20px 0 0 20px;
+}
+.take button + button {
+  border-radius: 0 20px 20px 0;
+  padding: 10px;
+  border-left: 1px solid #c6d4b3;
+}
+.take button[aria-pressed="true"] {
+  background: #28462d;
+  color: #c6fb78;
+}
+.take button[aria-pressed="true"] svg {
+  fill: currentColor;
+}
