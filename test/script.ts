@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from "fflate";
-import { readScript } from "../src/script.ts";
+import { readScript, remapChoices } from "../src/script.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 test("normalize text rows and common markdown", async () => {
@@ -140,5 +140,25 @@ test("import text-based PDFs and reject empty or corrupt PDFs", async () => {
   );
   await assert.rejects(
     readScript(new File(["not a pdf"], "broken.pdf")),
+  );
+});
+test("remap star choices only for unique unchanged script lines", () => {
+  const oldLines = [
+    "First line.",
+    "Second line.",
+    "Repeated line.",
+    "Repeated line.",
+    "Third line.",
+  ];
+  const newLines = [
+    "New intro.",
+    "Third line!",
+    "First line.",
+    "Repeated line.",
+    "Repeated line.",
+  ];
+  assert.deepEqual(
+    remapChoices(oldLines, newLines, { 0: 1.2, 1: 3.4, 2: 5.6, 4: 7.8 }),
+    { 2: 1.2, 1: 7.8 },
   );
 });

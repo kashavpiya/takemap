@@ -240,6 +240,49 @@ export async function readScript(file: File) {
     throw Error("This script is empty. Choose a file with text.");
   return splitScript(lines.join("\n"));
 }
+export function parseLines(text: string) {
+  return text
+    .split(/\r\n?|\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+const normalizeLine = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+// Preserve manual star picks only for lines whose normalized text remains unique.
+export function remapChoices(
+  oldLines: string[],
+  newLines: string[],
+  choices: Record<number, number>,
+) {
+  const counts = (list: string[]) => {
+    const map = new Map<string, number>();
+    for (const line of list) {
+      const key = normalizeLine(line);
+      if (key) map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  };
+  const oldCounts = counts(oldLines);
+  const newCounts = counts(newLines);
+  const newIndex = new Map<string, number>();
+  newLines.forEach((line, i) => {
+    const key = normalizeLine(line);
+    if (key && newCounts.get(key) === 1) newIndex.set(key, i);
+  });
+  const next: Record<number, number> = {};
+  for (const [rawIdx, start] of Object.entries(choices)) {
+    const idx = Number(rawIdx);
+    const key = normalizeLine(oldLines[idx] ?? "");
+    if (!key || oldCounts.get(key) !== 1) continue;
+    const target = newIndex.get(key);
+    if (target !== undefined) next[target] = start;
+  }
+  return next;
+}
 // Split within existing rows so deliberate line breaks remain recording cues.
 const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
 export function splitScript(text: string) {
