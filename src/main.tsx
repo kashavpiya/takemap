@@ -1,8 +1,16 @@
 import { Waveform } from "./Waveform";
 import { parseLines, readScript, remapChoices, splitScript } from "./script";
 import { appendRead, type Retake } from "./retake";
-import { get, set, del } from "idb-keyval";
-const sessionKey = "takemap-v1";
+import {
+  createSessionId,
+  defaultTitle,
+  deleteSessionById,
+  loadInitialSession,
+  loadSessionSnapshot,
+  renameSessionById,
+  saveSessionSnapshot,
+  type SessionMeta,
+} from "./sessions";
 type Snapshot = {
   segments?: Retake[];
   trim?: boolean;
@@ -34,6 +42,9 @@ import {
   Keyboard,
   Upload,
   ChevronDown,
+  FolderOpen,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { match, suggest, type Word } from "./match";
 import { decode, capture, rate, wav } from "./audio";
@@ -134,24 +145,86 @@ function App() {
   }
   const [storage, notify] = useState("");
   const [removing, remove] = useState(false);
+  const [sessions, setSessions] = useState<SessionMeta[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const sessionsMenu = useRef<HTMLDetailsElement>(null);
+  const activeTitleRef = useRef<string>("");
   const saved = "Saved in this browser";
+
+  function applySnapshot(data: Snapshot) {
+    edit(data.script);
+    setTrim(data.trim ?? false);
+    setGap(data.gapMs ?? 250);
+    updateSegments(data.segments ?? []);
+    setWords(data.words);
+    audio.current = data.samples;
+    meter(data.bars);
+    clock(data.samples.length / rate);
+    pick(data.choices);
+    decide(data.decisions);
+    focusLine(null);
+    toggle(false);
+    restore(null);
+    announce("");
+    warn("");
+  }
+
+  function clearWorkspace() {
+    notify("");
+    audio.current = new Float32Array(0);
+    setWords([]);
+    updateSegments([]);
+    focusLine(null);
+    setTrim(false);
+    setGap(250);
+    announce("");
+    decide({});
+    pick({});
+    meter([]);
+    clock(0);
+    toggle(false);
+    restore(null);
+    warn("");
+    status("Ready");
+  }
+
+  function snapshotStats(data: Snapshot) {
+    const sLines = parseLines(data.script);
+    const segs = data.segments ?? [];
+    const baseWords = data.words.slice(0, segs[0]?.firstWord ?? data.words.length);
+    const exactTakes = [
+      ...match(sLines, baseWords),
+      ...segs.flatMap((s) => s.exact),
+    ];
+    const possibleTakes = [
+      ...suggest(sLines, baseWords, exactTakes),
+      ...segs.flatMap((s) => s.possible),
+    ];
+    const accepted = possibleTakes.filter(
+      (_, i) => data.decisions[i] === "accepted",
+    );
+    return {
+      durationSec: data.samples.length / rate,
+      matched: new Set([...exactTakes, ...accepted].map((t) => t.line)).size,
+      totalLines: sLines.length,
+    };
+  }
+
   useEffect(() => {
-    get<Snapshot>(sessionKey)
-      .then((data) => {
-        if (!data) {
+    loadInitialSession<Snapshot>(snapshotStats)
+      .then(({ index, activeId, snapshot }) => {
+        setSessions(index.items);
+        if (!snapshot || !activeId) {
           status("Ready");
           return;
         }
-        edit(data.script);
-        setTrim(data.trim ?? false);
-        setGap(data.gapMs ?? 250);
-        updateSegments(data.segments ?? []);
-        setWords(data.words);
-        audio.current = data.samples;
-        meter(data.bars);
-        clock(data.samples.length / rate);
-        pick(data.choices);
-        decide(data.decisions);
+        setSessionId(activeId);
+        activeTitleRef.current =
+          index.items.find((s) => s.id === activeId)?.title ??
+          defaultTitle(snapshot.script);
+        applySnapshot(snapshot);
         status("Review");
       })
       .catch(() => {
@@ -161,9 +234,15 @@ function App() {
         status("Ready");
       });
   }, []);
+
   useLayoutEffect(() => {
     if (phase !== "Review") return;
     let current = true;
+    const id = sessionId ?? createSessionId();
+    if (!sessionId) {
+      setSessionId(id);
+      activeTitleRef.current = defaultTitle(script);
+    }
     notify("Saving…");
     const snapshot: Snapshot = {
       trim,
@@ -176,9 +255,19 @@ function App() {
       choices,
       decisions,
     };
-    set(sessionKey, snapshot)
-      .then(() => {
-        if (current) notify(saved);
+    const meta: SessionMeta = {
+      id,
+      title: activeTitleRef.current || defaultTitle(script),
+      updatedAt: Date.now(),
+      durationSec: audio.current.length / rate,
+      matched: count,
+      totalLines: lines.length,
+    };
+    saveSessionSnapshot(meta, snapshot)
+      .then((next) => {
+        if (!current) return;
+        setSessions(next.items);
+        notify(saved);
       })
       .catch(() => {
         if (current) notify("Save failed. Download the WAV before leaving.");
@@ -186,7 +275,96 @@ function App() {
     return () => {
       current = false;
     };
-  }, [phase, script, words, bars, choices, decisions, segments, trim, gapMs]);
+  }, [phase, sessionId, script, words, bars, choices, decisions, segments, trim, gapMs]);
+
+  function startNewSession() {
+    silence();
+    sessionsMenu.current?.removeAttribute("open");
+    setRenamingId(null);
+    setSessionId(null);
+    activeTitleRef.current = "";
+    edit(demo);
+    clearWorkspace();
+  }
+
+  async function openSession(id: string) {
+    sessionsMenu.current?.removeAttribute("open");
+    setRenamingId(null);
+    if (id === sessionId && phase === "Review") return;
+    silence();
+    status("Restoring");
+    try {
+      const { index, snapshot } = await loadSessionSnapshot<Snapshot>(id);
+      setSessions(index.items);
+      if (!snapshot) {
+        warn("Could not open that saved session.");
+        status(sessionId ? "Review" : "Ready");
+        return;
+      }
+      setSessionId(id);
+      activeTitleRef.current =
+        index.items.find((s) => s.id === id)?.title ??
+        defaultTitle(snapshot.script);
+      applySnapshot(snapshot);
+      status("Review");
+    } catch {
+      warn("Could not open that saved session.");
+      status(sessionId ? "Review" : "Ready");
+    }
+  }
+
+  async function commitRename(id: string) {
+    const trimmed = renameDraft.trim();
+    setRenamingId(null);
+    if (!trimmed) return;
+    try {
+      const next = await renameSessionById(id, trimmed);
+      setSessions(next.items);
+      if (id === sessionId) activeTitleRef.current = trimmed.slice(0, 80);
+    } catch {
+      warn("Could not rename that session.");
+    }
+  }
+
+  async function deleteSession(id: string) {
+    const targetSession = sessions.find((s) => s.id === id);
+    const label = targetSession ? `“${targetSession.title}”` : "this recording";
+    if (
+      !confirm(
+        `Delete ${label} from this browser? Download your WAV first if you need a backup.`,
+      )
+    )
+      return;
+    silence();
+    if (id === sessionId) remove(true);
+    try {
+      const next = await deleteSessionById(id);
+      setSessions(next.items);
+      if (id === sessionId) {
+        const fallbackId = next.activeId;
+        if (fallbackId) {
+          const loaded = await loadSessionSnapshot<Snapshot>(fallbackId);
+          setSessions(loaded.index.items);
+          if (loaded.snapshot) {
+            setSessionId(fallbackId);
+            activeTitleRef.current =
+              loaded.index.items.find((s) => s.id === fallbackId)?.title ??
+              defaultTitle(loaded.snapshot.script);
+            applySnapshot(loaded.snapshot);
+            status("Review");
+            return;
+          }
+        }
+        setSessionId(null);
+        activeTitleRef.current = "";
+        clearWorkspace();
+      }
+    } catch {
+      warn("Could not delete the saved copy. Your recording is still open.");
+    } finally {
+      if (id === sessionId) remove(false);
+    }
+  }
   const scriptFile = useRef<HTMLInputElement>(null);
   const [prior, restore] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -488,36 +666,11 @@ function App() {
     }
   }
   async function reset() {
-    if (
-      !confirm(
-        "Delete this recording and its saved browser copy? Download your WAV first.",
-      )
-    )
+    if (!sessionId) {
+      startNewSession();
       return;
-    silence();
-    remove(true);
-    try {
-      await del(sessionKey);
-    } catch {
-      warn("Could not delete the saved copy. Your recording is still open.");
-      return;
-    } finally {
-      remove(false);
     }
-    notify("");
-    audio.current = new Float32Array(0);
-    setWords([]);
-    updateSegments([]);
-    focusLine(null);
-    setTrim(false);
-    setGap(250);
-    announce("");
-    decide({});
-    pick({});
-    meter([]);
-    clock(0);
-    status("Ready");
-    warn("");
+    await deleteSession(sessionId);
   }
   const pending = possible.findIndex((_, i) => !decisions[i]);
   const nextLine = preferred.findIndex((t) => !t);
@@ -601,6 +754,105 @@ function App() {
           Take Map
         </strong>
         <div className="tools">
+          <details className="sessions-menu" ref={sessionsMenu}>
+            <summary aria-label="Saved sessions">
+              <FolderOpen size={16} />
+              Sessions
+            </summary>
+            <div className="sessions-panel">
+              <div className="sessions-head">
+                <strong>Saved sessions</strong>
+                <button
+                  className="ghost"
+                  onClick={startNewSession}
+                  disabled={busy}
+                >
+                  <Plus size={14} /> New
+                </button>
+              </div>
+              {sessions.length === 0 ? (
+                <p className="sessions-empty">
+                  Completed recordings are saved here locally.
+                </p>
+              ) : (
+                <div className="sessions-list">
+                  {sessions.map((item) => {
+                    const isActive = item.id === sessionId && review;
+                    const isRenaming = renamingId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={"session-item" + (isActive ? " active" : "")}
+                      >
+                        {isRenaming ? (
+                          <form
+                            className="session-rename"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void commitRename(item.id);
+                            }}
+                          >
+                            <input
+                              autoFocus
+                              aria-label="Session name"
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setRenamingId(null);
+                              }}
+                            />
+                            <button type="submit" aria-label="Save name">
+                              <Check size={14} />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              className="session-open"
+                              disabled={busy}
+                              onClick={() => void openSession(item.id)}
+                            >
+                              <span className="session-title">
+                                <span className="session-check">
+                                  {isActive && <Check size={14} />}
+                                </span>
+                                <span className="session-name">{item.title}</span>
+                              </span>
+                              <small>
+                                {item.matched}/{item.totalLines} matched ·{" "}
+                                {timer(item.durationSec)}
+                              </small>
+                            </button>
+                            <div className="session-actions">
+                              <button
+                                className="icon-btn"
+                                aria-label={`Rename ${item.title}`}
+                                title="Rename"
+                                onClick={() => {
+                                  setRenamingId(item.id);
+                                  setRenameDraft(item.title);
+                                }}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                className="icon-btn danger"
+                                aria-label={`Delete ${item.title}`}
+                                title="Delete"
+                                onClick={() => void deleteSession(item.id)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </details>
           <details className="keys">
             <summary aria-label="Keyboard shortcuts">
               <Keyboard size={16} />
