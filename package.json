@@ -22,6 +22,7 @@
   "homepage": "https://github.com/kashavpiya/takemap#readme",
   "dependencies": {
     "diff": "^10.0.1",
+    "fflate": "^0.8.4",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",

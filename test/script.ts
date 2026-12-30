@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate";
 import { readScript } from "../src/script.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -70,4 +71,36 @@ test("import JSON scripts from Take Map exports, arrays and text fields", async 
     "\"plain string\"",
   ])
     await assert.rejects(readScript(new File([body], "bad.json")));
+});
+test("import DOCX paragraphs, breaks, entities and skip deleted text", async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:body>
+        <w:p><w:r><w:t>Intro &amp; setup.</w:t><w:tab/><w:t>Second sentence.</w:t></w:r></w:p>
+        <w:p><w:del><w:r><w:delText>Old draft</w:delText></w:r></w:del><w:r><w:t>Keep &amp;lt;this&amp;gt;.</w:t><w:br/><w:t>&#8220;Ready?&#8221; she asked.</w:t></w:r></w:p>
+        <w:p><w:r><w:t>   </w:t></w:r></w:p>
+      </w:body>
+    </w:document>`;
+  const bytes = zipSync({
+    "word/document.xml": strToU8(xml),
+    "word/styles.xml": strToU8("<unused/>"),
+  });
+  assert.equal(
+    await readScript(new File([bytes], "script.docx")),
+    "Intro & setup.\nSecond sentence.\nKeep &lt;this&gt;.\n“Ready?” she asked.",
+  );
+  await assert.rejects(
+    readScript(new File(["not a zip"], "broken.docx")),
+  );
+  await assert.rejects(
+    readScript(new File([zipSync({ "other.xml": strToU8("x") })], "missing.docx")),
+  );
+  await assert.rejects(
+    readScript(
+      new File(
+        [zipSync({ "word/document.xml": strToU8("<w:document><w:body><w:p/></w:body></w:document>") })],
+        "empty.docx",
+      ),
+    ),
+  );
 });
