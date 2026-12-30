@@ -1,6 +1,7 @@
 type Env = {
   ASSETS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
 };
+type Ctx = { waitUntil(promise: Promise<unknown>): void };
 
 const MODEL_PATH = "/models/en-ru-uk.tzf.gz";
 const MODEL_PARTS = [
@@ -9,7 +10,7 @@ const MODEL_PARTS = [
 ];
 
 // Stream the split TinyASR model back as one byte-identical asset under Cloudflare's 25 MiB per-file limit.
-async function serveModel(request: Request, env: Env): Promise<Response> {
+async function serveModel(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
   const origin = new URL(request.url).origin;
   const partResponses = await Promise.all(
     MODEL_PARTS.map((part) => env.ASSETS.fetch(new URL(part, origin))),
@@ -41,7 +42,7 @@ async function serveModel(request: Request, env: Env): Promise<Response> {
   }
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-  void (async () => {
+  const pump = (async () => {
     try {
       for (let i = 0; i < partResponses.length; i++) {
         await partResponses[i].body!.pipeTo(writable, {
@@ -58,18 +59,19 @@ async function serveModel(request: Request, env: Env): Promise<Response> {
       await writable.abort(err);
     }
   })();
+  ctx?.waitUntil(pump);
 
   return new Response(readable, { status: 200, headers });
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
     const url = new URL(request.url);
     if (
       url.pathname === MODEL_PATH &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
-      return serveModel(request, env);
+      return serveModel(request, env, ctx);
     }
     return env.ASSETS.fetch(request);
   },
