@@ -1,6 +1,6 @@
 {
   "name": "takemap",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Know which lines you still need to record before you put the mic away.",
   "scripts": {
     "test": "node --test test/*.ts",
@@ -12,9 +12,16 @@
     "type": "git",
     "url": "git+https://github.com/kashavpiya/takemap.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "UNLICENSED",
+  "keywords": [
+    "tinyasr",
+    "voiceover",
+    "speech-recognition",
+    "webassembly",
+    "local-first",
+    "offline-first"
+  ],
+  "author": "Kashav Piya",
+  "license": "MIT",
   "type": "module",
   "bugs": {
     "url": "https://github.com/kashavpiya/takemap/issues"
