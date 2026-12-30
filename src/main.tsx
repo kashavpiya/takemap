@@ -1,3 +1,4 @@
+import { compare } from "./comparison";
 import { useMemo, useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -328,8 +329,18 @@ function App() {
                       <strong>
                         Line {t.line + 1} · {timer(t.start)}
                       </strong>
-                      <div>{lines[t.line]}</div>
-                      <p>Heard “{t.text}”</p>
+                      {compare(lines[t.line], t.text).map((row, k) => (
+                        <div key={k} className="comparison">
+                          <small>{k ? "Heard" : "Script"}</small>
+                          <div>
+                            {row.map(({ word, changed }, j) => (
+                              <span key={j}>
+                                {changed ? <mark>{word}</mark> : word}{" "}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                     <div className="tools">
                       <button onClick={() => play(-3 - i)}>

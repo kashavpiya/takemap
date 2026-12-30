@@ -231,3 +231,21 @@ p {
   background: #20372b;
   color: white;
 }
+.comparison {
+  display: grid;
+  grid-template-columns: 65px 1fr;
+  margin: 6px 0;
+  align-items: baseline;
+}
+.comparison span {
+  display: inline;
+  font: inherit;
+}
+.comparison mark {
+  background: #ffdfa3;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.comparison + .comparison mark {
+  background: #ffd1c6;
+}
