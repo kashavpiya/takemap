@@ -1,3 +1,4 @@
+import { readScript } from "./script";
 import { appendRead, type Retake } from "./retake";
 import { get, set, del } from "idb-keyval";
 const sessionKey = "takemap-v1";
@@ -173,6 +174,23 @@ function App() {
       current = false;
     };
   }, [phase, script, words, bars, choices, decisions, segments]);
+  const scriptFile = useRef<HTMLInputElement>(null);
+  const [prior, restore] = useState<string | null>(null);
+  const [reading, loading] = useState(false);
+  async function importScript(file: File) {
+    loading(true);
+    warn("");
+    try {
+      const text = await readScript(file);
+      restore(script);
+      edit(text);
+      toggle(true);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Unable to read this script.");
+    } finally {
+      loading(false);
+    }
+  }
   const picker = useRef<HTMLInputElement>(null);
   const live = phase === "Recording",
     busy =
@@ -423,6 +441,7 @@ function App() {
     status("Ready");
     warn("");
   }
+  if (reading) return <main>Opening script…</main>;
   if (removing) return <main>Removing saved recording…</main>;
   const review = phase === "Review";
   return (
@@ -568,18 +587,52 @@ function App() {
         <div className="heading">
           <h2>Script</h2>
           {!busy && !review && (
-            <button
-              disabled={editing && !lines.length}
-              onClick={() => toggle(!editing)}
-            >
-              {editing ? <Check /> : <Pencil />}
-              {editing ? "Done" : "Edit script"}
-            </button>
+            <div className="tools">
+              <input
+                hidden
+                type="file"
+                ref={scriptFile}
+                accept=".txt,.md,.markdown"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void importScript(f);
+                }}
+              />
+              <button onClick={() => scriptFile.current?.click()}>
+                Import script
+              </button>
+              {editing && prior !== null && (
+                <button
+                  onClick={() => {
+                    edit(prior);
+                    restore(null);
+                    warn("");
+                    toggle(false);
+                  }}
+                >
+                  Undo import
+                </button>
+              )}
+              <button
+                disabled={editing && !lines.length}
+                onClick={() => {
+                  restore(null);
+                  toggle(!editing);
+                }}
+              >
+                {editing ? <Check /> : <Pencil />}
+                {editing ? "Done" : "Edit script"}
+              </button>
+            </div>
           )}
         </div>
         {editing ? (
           <>
-            <p>Put each line on a separate row.</p>
+            <p>
+              Review {lines.length} lines. Put each spoken line on a separate
+              row, then click Done.
+            </p>
             <textarea
               autoFocus
               value={script}

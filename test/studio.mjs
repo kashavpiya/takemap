@@ -34,7 +34,7 @@ try {
     await p.getByText("Edit script").click();
     const script = p.getByRole("textbox");
     await script.fill((await script.inputValue()).replace("rising", "shining"));
-    await p.getByText("Done").click();
+    await p.getByRole("button", { name: "Done", exact: true }).click();
   }
   if (process.env.MIX_TEST) {
     await p.getByText("Edit script").click();
@@ -42,7 +42,7 @@ try {
     await box.fill(
       (await box.inputValue()).replace("Somewhere, a window opens.\n", ""),
     );
-    await p.getByText("Done").click();
+    await p.getByRole("button", { name: "Done", exact: true }).click();
   }
   await p.getByText("Start recording").click();
   await p.getByText("Stop recording").waitFor({ timeout: 5000 });

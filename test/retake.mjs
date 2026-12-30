@@ -30,6 +30,19 @@ try {
   let p = await context.newPage();
   p.setDefaultTimeout(6000);
   await p.goto(process.env.STUDIO_URL ?? "http://localhost:5173");
+  await p.getByText("Import script").waitFor();
+  const script = p.locator('input[accept*=".txt"]');
+  await script.setInputFiles({
+    name: "blank.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(" "),
+  });
+  await p.getByText(/This script is empty/).waitFor();
+  await p.getByText("A new day has begun.").waitFor();
+  await script.setInputFiles("sample-script.txt");
+  await p.getByText("Undo import").click();
+  await script.setInputFiles("sample-script.txt");
+  await p.getByRole("button", { name: "Done", exact: true }).click();
   await p.locator('input[accept*="audio"]').setInputFiles(dir + "/read.wav");
   const saved = p.getByText("Saved in this browser");
   await saved.waitFor();
