@@ -286,3 +286,43 @@ p {
 .mix button:disabled {
   opacity: 0.5;
 }
+details {
+  margin: 16px 0;
+}
+summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.scores {
+  margin-top: 12px;
+  font: 13px system-ui;
+  color: #536257;
+}
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  align-items: center;
+  padding: 4px 0;
+}
+.score strong {
+  font: 600 13px system-ui;
+  letter-spacing: 0;
+  color: #233c2c;
+}
+.score b {
+  font: 600 12px system-ui;
+  letter-spacing: 0;
+  background: #e3f6cd;
+  color: #2d5726;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+.score span {
+  font: inherit;
+}
+.scores button {
+  margin-top: 6px;
+  font-size: 12px;
+  padding: 6px 12px;
+}
