@@ -1,0 +1,71 @@
+// TinyASR single-thread WASM ABI. All offsets returned by the session are seconds.
+let api, model, session;
+async function weights(name) {
+  const res = await fetch("/models/" + name + ".gz");
+  if (!res.ok) throw Error(name);
+  if (res.headers.get("content-encoding") === "gzip")
+    return new Uint8Array(await res.arrayBuffer());
+  return new Uint8Array(
+    await new Response(
+      res.body.pipeThrough(new DecompressionStream("gzip")),
+    ).arrayBuffer(),
+  );
+}
+function put(data) {
+  const p = api.tinyasr_alloc(data.byteLength);
+  new Uint8Array(api.memory.buffer, p, data.byteLength).set(
+    new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+  );
+  return p;
+}
+function read(p) {
+  const mem = new Uint8Array(api.memory.buffer);
+  return new TextDecoder().decode(mem.subarray(p, mem.indexOf(0, p)));
+}
+async function boot() {
+  const [wasm, a, v] = await Promise.all([
+    fetch("/models/tinyasr.wasm").then((r) => r.arrayBuffer()),
+    weights("en-ru-uk.tzf"),
+    weights("silero_vad.onnx"),
+  ]);
+  api = (
+    await WebAssembly.instantiate(wasm, {
+      env: { now: () => performance.now() / 1000 },
+    })
+  ).instance.exports;
+  const err = api.tinyasr_alloc(512),
+    ap = put(a),
+    vp = put(v);
+  model = api.tinyasr_load(ap, a.length, vp, v.length, err, 512);
+  api.tinyasr_dealloc(ap, a.length);
+  api.tinyasr_dealloc(vp, v.length);
+  if (!model) throw Error(read(err));
+  const lang = put(new TextEncoder().encode("en\0"));
+  session = api.tinyasr_session_new(
+    model,
+    lang,
+    api.tinyasr_clock(),
+    1,
+    0,
+    err,
+    512,
+  );
+  if (!session) throw Error(read(err));
+  postMessage("ready");
+}
+onmessage = ({ data }) => {
+  if (data === "start")
+    return boot().catch((e) => postMessage({ error: String(e) }));
+  if (data === "stop") {
+    postMessage(JSON.parse(read(api.tinyasr_session_finish(session))));
+    api.tinyasr_session_free(session);
+    postMessage("done");
+  } else {
+    const p = put(data);
+    const events = JSON.parse(
+      read(api.tinyasr_session_push(session, p, data.length)),
+    );
+    api.tinyasr_dealloc(p, data.byteLength);
+    if (events.length) postMessage(events);
+  }
+};

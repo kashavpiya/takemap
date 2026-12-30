@@ -1,0 +1,59 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+const dir = mkdtempSync(tmpdir() + "/takemap-");
+execFileSync("say", [
+  "-o",
+  dir + "/read.aiff",
+  "The sun is rising over the mountains. The streets are empty and quiet. The streets are empty and quiet. A new day has begun.",
+]);
+execFileSync("afconvert", [
+  dir + "/read.aiff",
+  dir + "/read.wav",
+  "-f",
+  "WAVE",
+  "-d",
+  "LEI16@16000",
+]);
+const b = await chromium.launch({
+  channel: "chrome",
+  args: [
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+    "--use-file-for-fake-audio-capture=" + dir + "/read.wav%noloop",
+  ],
+});
+try {
+  const p = await b.newPage();
+  p.on("pageerror", console.error);
+  await p.goto("http://localhost:5173");
+  await p.getByText("Start recording").click();
+  await p.getByText("Stop recording").waitFor({ timeout: 5000 });
+  await p.waitForTimeout(8500);
+  await p.getByText("Stop recording").click();
+  await p.getByText("JSON").waitFor({ timeout: 5000 });
+  console.log(await p.locator("body").innerText());
+  const download = p.waitForEvent("download");
+  await p.getByText("JSON").click();
+  await (await download).saveAs(dir + "/map.json");
+  const { takes } = JSON.parse(readFileSync(dir + "/map.json", "utf8"));
+  assert.deepEqual(
+    takes.map((t) => t.line),
+    [0, 1, 1, 3],
+  );
+  assert.ok(takes.every((t) => t.end > t.start));
+  await p.getByText("Take 2").click();
+  await p.waitForFunction(() => document.querySelector("aside .lucide-square"));
+  await p.waitForFunction(
+    () => !document.querySelector("aside .lucide-square"),
+  );
+  const wav = p.waitForEvent("download");
+  await p.getByText("WAV", { exact: true }).click();
+  await (await wav).saveAs(dir + "/out.wav");
+  assert.equal(readFileSync(dir + "/out.wav").toString("ascii", 0, 4), "RIFF");
+} finally {
+  await b.close();
+  rmSync(dir, { recursive: true });
+}

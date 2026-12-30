@@ -1,0 +1,351 @@
+import { useState, useRef, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  AudioLines,
+  ShieldCheck,
+  Mic,
+  Square,
+  Pencil,
+  Download,
+  Play,
+  RotateCcw,
+  Check,
+  Headphones,
+} from "lucide-react";
+import { match, type Word } from "./match";
+import { capture, rate, wav } from "./audio";
+import "./style.css";
+const demo = [
+  "The sun is rising over the mountains.",
+  "The streets are empty and quiet.",
+  "Somewhere, a window opens.",
+  "A new day has begun.",
+].join("\n");
+const timer = (t: number) =>
+  [Math.floor(t / 60), Math.floor(t % 60)]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+function save(blob: Blob, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function App() {
+  const [script, edit] = useState(demo),
+    [editing, toggle] = useState(false),
+    [phase, status] = useState("Ready"),
+    [error, warn] = useState(""),
+    [words, setWords] = useState<Word[]>([]),
+    [partial, preview] = useState<Word[]>([]),
+    [time, clock] = useState(0),
+    [bars, meter] = useState<number[]>([]),
+    [playing, select] = useState(-1);
+  const audio = useRef(new Float32Array(0)),
+    player = useRef<HTMLAudioElement | null>(null),
+    stopFn = useRef(() => {});
+  const lines = script
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const takes = match(lines, words),
+    count = new Set(takes.map((t) => t.line)).size;
+  const live = phase === "Recording",
+    busy = live || phase === "Starting" || phase === "Finishing";
+  useEffect(() => {
+    if (!busy && !time) return;
+    const protect = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [busy, time]);
+  function silence() {
+    if (player.current) {
+      player.current.pause();
+      URL.revokeObjectURL(player.current.src);
+      player.current = null;
+    }
+    select(-1);
+  }
+  function play(i: number) {
+    silence();
+    if (playing === i) return;
+    const t = takes[i];
+    const a = new Audio(
+      URL.createObjectURL(
+        wav(
+          t
+            ? audio.current.slice(
+                Math.max(0, (t.start - 0.12) * rate),
+                (t.end + 0.18) * rate,
+              )
+            : audio.current,
+        ),
+      ),
+    );
+    player.current = a;
+    select(i);
+    a.onended = silence;
+    void a.play().catch(() => {
+      if (player.current === a) silence();
+    });
+  }
+  async function start() {
+    status("Starting");
+    warn("");
+    const worker = new Worker("/engine.js");
+    const chunks: Float32Array[] = [];
+    let total = 0,
+      closed = false,
+      finished = false,
+      release = () => {},
+      final: Word[] = [];
+    function finish(message = "") {
+      if (finished) return;
+      finished = true;
+      closed = true;
+      release();
+      worker.terminate();
+      const samples = new Float32Array(total);
+      let offset = 0;
+      for (const x of chunks) {
+        samples.set(x, offset);
+        offset += x.length;
+      }
+      audio.current = samples;
+      clock(total / rate);
+      preview([]);
+      status(total ? "Review" : "Ready");
+      warn(message);
+      stopFn.current = () => {};
+    }
+    function stop() {
+      if (closed) return;
+      closed = true;
+      release();
+      release = () => {};
+      status("Finishing");
+      worker.postMessage("stop");
+    }
+    stopFn.current = stop;
+    worker.onerror = () =>
+      finish("Recognition stopped unexpectedly. Check the local model files.");
+    worker.onmessage = ({ data }) => {
+      if (data.error) {
+        finish("Could not start TinyASR. Run sh setup.sh and retry.");
+        return;
+      }
+      if (data === "done") {
+        finish();
+        return;
+      }
+      if (data === "ready") return;
+      for (const event of data) {
+        if (event.type === "partial") preview([...event.open, ...event.tail]);
+        if (event.type === "commit" || event.type === "replace") {
+          final =
+            event.type === "commit" ? [...final, ...event.words] : event.words;
+          setWords(final);
+          preview([]);
+        }
+      }
+    };
+    // Start capture on the click gesture. Queue samples until the worker is ready.
+    let ready = false;
+    worker.addEventListener("message", (e) => {
+      if (e.data === "ready") {
+        ready = true;
+        for (const x of chunks) worker.postMessage(x);
+        if (closed) worker.postMessage("stop");
+        else status("Recording");
+      }
+    });
+    try {
+      release = await capture((x) => {
+        if (closed) return;
+        chunks.push(x);
+        total += x.length;
+        if (ready) worker.postMessage(x);
+        if (chunks.length % 6 === 0) {
+          clock(total / rate);
+          const peak = Math.max(...x.map(Math.abs));
+          meter((b) => [...b.slice(-119), Math.min(1, peak * 5)]);
+        }
+      }, stop);
+      worker.postMessage("start");
+    } catch {
+      finish(
+        "Microphone unavailable. Allow microphone access in Chrome and try again.",
+      );
+    }
+  }
+  function reset() {
+    if (!confirm("Discard this recording and its takes? Save your WAV first."))
+      return;
+    silence();
+    audio.current = new Float32Array(0);
+    setWords([]);
+    meter([]);
+    clock(0);
+    status("Ready");
+    warn("");
+  }
+  const review = phase === "Review";
+  return (
+    <>
+      <header>
+        <strong>
+          <AudioLines />
+          Take Map
+        </strong>
+        <span>
+          <ShieldCheck size={16} /> On this device
+        </span>
+      </header>
+      <main>
+        <div className="heading">
+          <h1>Recording studio</h1>
+          <small>ENGLISH · 16 KHZ</small>
+        </div>
+        <section className="deck">
+          <div className="row">
+            <span className="state">
+              <i />
+              {phase}
+            </span>
+            <b>{timer(time)}</b>
+          </div>
+          <div className="wave">
+            {Array.from({ length: 120 }, (_, i) => (
+              <em
+                key={i}
+                style={{ height: 3 + 55 * (bars[i + bars.length - 120] ?? 0) }}
+              />
+            ))}
+          </div>
+          <div className="row">
+            <span>
+              <Headphones size={16} />
+              {count} of {lines.length} lines matched
+            </span>
+            {review ? (
+              <div className="tools">
+                <button onClick={() => play(-2)}>
+                  {playing === -2 ? "Stop" : "Play all"}
+                </button>
+                <button
+                  onClick={() => save(wav(audio.current), "take-map.wav")}
+                >
+                  <Download /> WAV
+                </button>
+                <button
+                  onClick={() =>
+                    save(
+                      new Blob([
+                        JSON.stringify({ lines, takes, words }, null, 2),
+                      ]),
+                      "take-map.json",
+                    )
+                  }
+                >
+                  JSON
+                </button>
+                <button title="Discard recording" onClick={reset}>
+                  <RotateCcw />
+                </button>
+              </div>
+            ) : (
+              <button
+                className="record"
+                disabled={editing || !lines.length || (busy && !live)}
+                onClick={() => (live ? stopFn.current() : start())}
+              >
+                {live ? <Square /> : <Mic />}
+                {live
+                  ? "Stop recording"
+                  : busy
+                    ? phase + "…"
+                    : "Start recording"}
+              </button>
+            )}
+          </div>
+        </section>
+        {error && <p role="alert">{error}</p>}
+        <div className="heading">
+          <h2>Script</h2>
+          {!busy && !review && (
+            <button
+              disabled={editing && !lines.length}
+              onClick={() => toggle(!editing)}
+            >
+              {editing ? <Check /> : <Pencil />}
+              {editing ? "Done" : "Edit script"}
+            </button>
+          )}
+        </div>
+        {editing ? (
+          <>
+            <p>Put each line on a separate row.</p>
+            <textarea
+              autoFocus
+              value={script}
+              onChange={(e) => edit(e.target.value)}
+            />
+          </>
+        ) : (
+          <article>
+            {lines.map((line, n) => {
+              const indexes = takes.flatMap((t, i) =>
+                t.line === n ? [i] : [],
+              );
+              return (
+                <div className="line" key={n}>
+                  <small>{String(n + 1).padStart(2, "0")}</small>
+                  <div>{line}</div>
+                  <aside>
+                    {indexes.length
+                      ? indexes.map((i, k) => (
+                          <button
+                            disabled={!review}
+                            key={i}
+                            onClick={() => play(i)}
+                          >
+                            {playing === i ? (
+                              <Square />
+                            ) : review ? (
+                              <Play />
+                            ) : (
+                              <Check />
+                            )}
+                            Take {k + 1}
+                          </button>
+                        ))
+                      : review
+                        ? "Check line"
+                        : "—"}
+                  </aside>
+                </div>
+              );
+            })}
+          </article>
+        )}
+        <p>
+          {busy || review
+            ? [...words, ...partial].map((w) => w.text).join(" ") ||
+              "Listening for speech…"
+            : "Read in any order. Repeat a line to record another take."}
+        </p>
+        {review && (
+          <p>
+            Check unmatched lines against the recording. Save before leaving.
+            Audio stays in this tab.
+          </p>
+        )}
+      </main>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

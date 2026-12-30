@@ -4,4 +4,22 @@ Know which lines you still need to record before you put the mic away.
 
 Paste a script, record in any order, and audition every take of a line. The first version targets English voiceovers in desktop Chrome, with audio processed locally.
 
-**Status** — Planning. No runnable app yet. See the [build plan](PLAN.md) for the first experiment and acceptance tests.
+## Run locally
+
+Use Node 24 and desktop Chrome. Run these commands from the repo root.
+
+```sh
+npm ci
+sh setup.sh
+npm run dev
+```
+
+Setup downloads the [TinyASR](https://github.com/dkaraush/tinyasr) WASM runtime, [English model](https://huggingface.co/TelegramMessenger/TinyASR) and Silero VAD from the upstream demo and checks SHA-256 hashes. If hashes change, review upstream changes before updating checksums. Assets are ignored by Git. Keep the local server running. The browser processes speech locally without sending audio to a remote service.
+
+Read the sample in order 1, 2, 2, 4. Stop to audition takes. Download the full WAV and JSON before resetting or closing the tab. JSON line indices start at zero and times are seconds. A check flag means no confident match. Exact normalized wording is required, so recognition mistakes or paraphrases can leave a recorded line unmatched. Identical script rows are deliberately left unresolved.
+
+## Verify
+
+Run `npm test` and `npm run build`. With the dev server on port 5173, `npm run smoke` uses macOS speech synthesis and Chrome fake capture to check the four-line demo, playback and exports. Voice and OS differences may affect transcription.
+
+See the [build plan](PLAN.md) for remaining work. This prototype holds the session in memory and is intended for short reads.
