@@ -50,13 +50,15 @@ try {
     .waitFor({ timeout: 5000 });
   await p.waitForTimeout(8500);
   await p.getByText("Stop recording", { exact: true }).click();
-  await p.getByText("More", { exact: true }).waitFor({ timeout: 5000 });
+  await p
+    .getByText("Files & reset", { exact: true })
+    .waitFor({ timeout: 5000 });
   console.log(await p.locator("body").innerText());
   if (process.env.REVIEW_TEST) {
     const click = async (name) =>
       p.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
     await p.getByText("2 of 4 lines matched").waitFor({ timeout: 2000 });
-    await p.locator(".suggestions summary").click();
+
     await click("Listen");
     await click("Dismiss");
     await click("Undo");
@@ -77,7 +79,7 @@ try {
   await stars[1].click();
   const download = p.waitForEvent("download");
   await p.locator(".more summary").click();
-  await p.getByText("JSON").click();
+  await p.getByText("Session JSON").click();
   await p.locator(".more summary").click();
   await (await download).saveAs(dir + "/map.json");
   const { takes, preferred, recommended, ratings } = JSON.parse(
@@ -107,9 +109,11 @@ try {
     await p.getByLabel("Prefer line 2 take 2").getAttribute("aria-pressed"),
     "true",
   );
-  if (process.env.REVIEW_TEST)
+  if (process.env.REVIEW_TEST) {
+    await p.getByLabel("Select line 1", { exact: true }).click();
     assert.match(await p.locator(".candidate").textContent(), /Added/);
-  const mix = p.getByText("Mix WAV");
+  }
+  const mix = p.getByText("Export mix WAV");
   if (process.env.MIX_TEST) {
     await p.locator(".spacing summary").click();
     await p.getByLabel("Shorten long pauses").check();
@@ -130,7 +134,7 @@ try {
   } else assert.ok(await mix.isDisabled());
   await p.locator(".more summary").click();
   const wav = p.waitForEvent("download");
-  await p.getByText("WAV", { exact: true }).click();
+  await p.getByText("Original WAV", { exact: true }).click();
   await (await wav).saveAs(dir + "/out.wav");
   assert.equal(readFileSync(dir + "/out.wav").toString("ascii", 0, 4), "RIFF");
   p.once("dialog", (dialog) => dialog.accept());

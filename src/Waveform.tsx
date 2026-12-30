@@ -54,7 +54,7 @@ export function Waveform({
           <path d={path} stroke="#729886" strokeWidth="2.5" />
           <path
             d={path}
-            stroke="#c6fb78"
+            stroke="#17523a"
             strokeWidth="2.5"
             style={{ clipPath: "inset(0 " + (100 - pct) + "% 0 0)" }}
           />
