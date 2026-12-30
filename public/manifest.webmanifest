@@ -1,0 +1,17 @@
+{
+  "name": "Take Map",
+  "short_name": "Take Map",
+  "description": "Know which lines you still need to record before you put the mic away.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fafbf9",
+  "theme_color": "#183d2e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
